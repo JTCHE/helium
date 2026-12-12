@@ -30,6 +30,35 @@ function isModifierKey(e: KeyboardEvent): boolean {
       e.key === 'Meta' || e.key === 'Shift';
 }
 
+// Accelerators dispatch on the layout-dependent key code (VKEY), not on the
+// physical key position, so on non-US layouts KeyboardEvent.code names the
+// wrong key (AZERTY "," is "KeyM"). Name layout-dependent keys after their
+// key code; KeyboardEvent.code stays correct for every other key.
+const PUNCTUATION_KEY_CODES = new Map<number, string>([
+  [186, 'Semicolon'],
+  [187, 'Equal'],
+  [188, 'Comma'],
+  [189, 'Minus'],
+  [190, 'Period'],
+  [191, 'Slash'],
+  [192, 'Backquote'],
+  [219, 'BracketLeft'],
+  [220, 'Backslash'],
+  [221, 'BracketRight'],
+  [222, 'Quote'],
+]);
+
+function keyName(e: KeyboardEvent): string {
+  const keyCode = e.keyCode;
+  if (keyCode >= 65 && keyCode <= 90) {
+    return 'Key' + String.fromCharCode(keyCode);
+  }
+  if (keyCode >= 48 && keyCode <= 57) {
+    return 'Digit' + String.fromCharCode(keyCode);
+  }
+  return PUNCTUATION_KEY_CODES.get(keyCode) || e.code;
+}
+
 export class SettingsBrowserShortcutsPageElement extends PolymerElement {
   static get is() {
     return 'settings-browser-shortcuts-page';
@@ -253,7 +282,7 @@ export class SettingsBrowserShortcutsPageElement extends PolymerElement {
     if (e.metaKey) {
       parts.push('Meta');
     }
-    parts.push(e.code);
+    parts.push(keyName(e));
     this.capturedAccelerator_ = parts.join('+');
     const requestAccelerator = this.capturedAccelerator_;
     const requestId = ++this.keyDisplayRequestId_;

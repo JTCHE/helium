@@ -80,10 +80,11 @@ std::optional<int> FunctionKeyNumber(ui::KeyboardCode key_code) {
 }
 
 std::optional<ui::KeyboardCode> CodeToKey(std::string_view code) {
-  // Serialized shortcuts use DOM KeyboardEvent.code names so user prefs stay
-  // tied to a physical key position instead of the character produced by the
-  // current keyboard layout. ui::Accelerator ultimately dispatches through
-  // ui::KeyboardCode, so deserialize the small synthetic families first.
+  // Serialized shortcuts use DOM KeyboardEvent.code names as stable labels for
+  // ui::KeyboardCode values. ui::Accelerator dispatches through the
+  // layout-dependent ui::KeyboardCode, so "KeyM" means VKEY_M (the key that
+  // types "m"), not the physical US "M" position. Deserialize the small
+  // synthetic families first.
   if (code.size() == 4 && code.starts_with("Key") && code[3] >= 'A' &&
       code[3] <= 'Z') {
     return static_cast<ui::KeyboardCode>(ui::VKEY_A + code[3] - 'A');
