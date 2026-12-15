@@ -1,0 +1,41 @@
+// Copyright 2026 The Helium Authors
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+#ifndef CHROME_BROWSER_UI_SPACES_SPACE_GROUP_H_
+#define CHROME_BROWSER_UI_SPACES_SPACE_GROUP_H_
+
+#include <string>
+
+#include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
+
+class BrowserWindowInterface;
+
+// The browsers that share one window as spaces share a group. The id of the
+// group is saved with the session of each of them, so that the restored
+// browsers share a window again, even when their profiles differ.
+class SpaceGroup {
+ public:
+  DECLARE_USER_DATA(SpaceGroup);
+
+  // The key of the group id in the extra data of a saved window.
+  static constexpr char kSessionKey[] = "space_group";
+
+  SpaceGroup(BrowserWindowInterface& browser, std::string id);
+  SpaceGroup(const SpaceGroup&) = delete;
+  SpaceGroup& operator=(const SpaceGroup&) = delete;
+  ~SpaceGroup();
+
+  static const SpaceGroup* From(const BrowserWindowInterface* browser);
+
+  // A new id, for a window that has no group yet.
+  static std::string NewId();
+
+  const std::string& id() const { return id_; }
+
+ private:
+  const std::string id_;
+  ui::ScopedUnownedUserData<SpaceGroup> scoped_unowned_user_data_;
+};
+
+#endif  // CHROME_BROWSER_UI_SPACES_SPACE_GROUP_H_

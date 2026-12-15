@@ -29,7 +29,10 @@ std::vector<BrowserView*> BrowserViewHost::GetBrowserViews() const {
 void BrowserViewHost::AddBrowserView(
     std::unique_ptr<BrowserView> browser_view) {
   browser_view->SetVisible(false);
-  AddChildView(std::move(browser_view));
+  // Sizing the hidden space lays it out now, so that its tabs have their size
+  // before the space is first shown, such as tabs that session restore loads
+  // into it.
+  AddChildView(std::move(browser_view))->SetBoundsRect(GetLocalBounds());
 }
 
 std::unique_ptr<BrowserView> BrowserViewHost::RemoveBrowserView(
