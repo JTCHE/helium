@@ -5,11 +5,18 @@
 #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_BROWSER_SPACES_H_
 #define CHROME_BROWSER_UI_VIEWS_FRAME_BROWSER_SPACES_H_
 
+#include <string>
+#include <vector>
+
 class BrowserWindowInterface;
 
 namespace base {
 class FilePath;
 }  // namespace base
+
+namespace ui {
+class ImageModel;
+}  // namespace ui
 
 // A space is a browser that shares a window with other browsers. The window
 // shows one space at a time, and each space has its own tabs and can have
@@ -28,6 +35,16 @@ void NewSpaceWithProfile(BrowserWindowInterface* browser,
 // The order wraps around.
 void SelectNextSpace(BrowserWindowInterface* browser);
 void SelectPreviousSpace(BrowserWindowInterface* browser);
+
+// Every space in the window of `browser`, in the order they were opened.
+std::vector<BrowserWindowInterface*> GetSpaces(BrowserWindowInterface* browser);
+
+// Shows `space` in its window.
+void ShowSpace(BrowserWindowInterface* space);
+
+// The name and icon that stand for `space`: those of its profile.
+std::u16string GetSpaceName(BrowserWindowInterface* space);
+ui::ImageModel GetSpaceIcon(BrowserWindowInterface* space);
 
 }  // namespace spaces
 

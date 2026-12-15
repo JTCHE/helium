@@ -12,6 +12,9 @@
 #include "base/memory/weak_ptr.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window.h"
@@ -20,10 +23,21 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
+#include "ui/base/models/image_model.h"
 
 namespace spaces {
 
 namespace {
+
+constexpr int kSpaceIconSize = 16;
+
+// The profile entry of `space`, or null for a profile that has none, such as
+// an off-the-record profile.
+ProfileAttributesEntry* GetProfileEntry(BrowserWindowInterface* space) {
+  return g_browser_process->profile_manager()
+      ->GetProfileAttributesStorage()
+      .GetProfileAttributesWithPath(space->GetProfile()->GetPath());
+}
 
 // Shows the space `offset` places away from the space of `browser`.
 void SelectSpace(BrowserWindowInterface* browser, int offset) {
@@ -40,7 +54,7 @@ void SelectSpace(BrowserWindowInterface* browser, int offset) {
                     space_views.begin();
   const int target_index =
       ((index + offset) % space_count + space_count) % space_count;
-  space_views[target_index]->Activate();
+  ShowSpace(space_views[target_index]->browser());
 }
 
 void OpenSpace(base::WeakPtr<BrowserWindowInterface> browser,
@@ -76,6 +90,41 @@ void SelectNextSpace(BrowserWindowInterface* browser) {
 
 void SelectPreviousSpace(BrowserWindowInterface* browser) {
   SelectSpace(browser, -1);
+}
+
+std::vector<BrowserWindowInterface*> GetSpaces(
+    BrowserWindowInterface* browser) {
+  std::vector<BrowserWindowInterface*> spaces;
+  BrowserView* const browser_view =
+      BrowserView::GetBrowserViewForBrowser(browser);
+  if (!browser_view) {
+    return spaces;
+  }
+
+  for (BrowserView* space_view :
+       browser_view->browser_widget()->GetBrowserViews()) {
+    spaces.push_back(space_view->browser());
+  }
+  return spaces;
+}
+
+void ShowSpace(BrowserWindowInterface* space) {
+  BrowserView::GetBrowserViewForBrowser(space)->Activate();
+}
+
+std::u16string GetSpaceName(BrowserWindowInterface* space) {
+  ProfileAttributesEntry* const entry = GetProfileEntry(space);
+  return entry ? entry->GetName() : std::u16string();
+}
+
+ui::ImageModel GetSpaceIcon(BrowserWindowInterface* space) {
+  ProfileAttributesEntry* const entry = GetProfileEntry(space);
+  if (!entry) {
+    return ui::ImageModel();
+  }
+  return ui::ImageModel::FromImage(profiles::GetSizedAvatarIcon(
+      entry->GetAvatarIcon(kSpaceIconSize), kSpaceIconSize, kSpaceIconSize,
+      profiles::SHAPE_CIRCLE));
 }
 
 }  // namespace spaces
