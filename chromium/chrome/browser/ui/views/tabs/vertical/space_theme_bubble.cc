@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/time/time.h"
@@ -42,7 +43,7 @@
 namespace {
 
 // The swatches and the slider are one choice, so they sit close.
-constexpr int kSpacing = 10;
+constexpr int kSpacing = 6;
 
 constexpr base::TimeDelta kApplyDelay = base::Milliseconds(60);
 
@@ -143,10 +144,14 @@ class SpaceColorSwatch : public views::Button {
     flags.setStyle(cc::PaintFlags::kStroke_Style);
     flags.setStrokeWidth(kOutlineWidth);
     flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
-    flags.setColor(color_provider->GetColor(ui::kColorSysOnSurfaceSubtle));
+    const SkColor line_color =
+        color_provider->GetColor(ui::kColorSysOnSurfaceSubtle);
     if (!selected_) {
+      // The outline is fainter than the ring of a picked swatch.
+      flags.setColor(SkColorSetA(line_color, kOutlineAlpha));
       canvas->DrawCircle(center, radius - kOutlineWidth / 2, flags);
     }
+    flags.setColor(line_color);
     // The line runs across the disc at 45 degrees, short of its edge, or of
     // the ring that takes its place.
     const float reach =
@@ -158,6 +163,7 @@ class SpaceColorSwatch : public views::Button {
   static constexpr int kGroup = 1;
   static constexpr SkAlpha kHoverAlpha = 0x60;
   static constexpr float kOutlineWidth = 1.5f;
+  static constexpr SkAlpha kOutlineAlpha = 0x66;
 
   const std::optional<float> hue_;
   bool selected_ = false;
@@ -190,7 +196,10 @@ SpaceThemeBubble::SpaceThemeBubble(views::View* anchor_view,
   swatches->SetProperty(views::kMarginsKey,
                         gfx::Insets::TLBR(-kRingOutset, -kRingOutset,
                                           -kRingOutset, -kRingOutset));
+  // The slider runs through the swatches, each under its own.
+  std::vector<std::optional<float>> stops;
   for (const Swatch& swatch : kSwatches) {
+    stops.push_back(swatch.hue);
     swatches_.push_back(
         swatches->AddChildView(std::make_unique<SpaceColorSwatch>(
             base::BindRepeating(&SpaceThemeBubble::OnSwatchPressed,
@@ -199,9 +208,9 @@ SpaceThemeBubble::SpaceThemeBubble(views::View* anchor_view,
   }
   UpdateSwatches();
 
-  hue_slider_ = contents->AddChildView(std::make_unique<HueSlider>(this));
-  hue_slider_->SetHue(hue_.value_or(0));
-  hue_slider_->SetShowsHue(hue_.has_value());
+  hue_slider_ = contents->AddChildView(
+      std::make_unique<HueSlider>(this, std::move(stops)));
+  hue_slider_->SetHue(hue_);
   hue_slider_->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_SPACE_COLOR_CUSTOM));
 
@@ -250,7 +259,6 @@ void SpaceThemeBubble::SliderValueChanged(views::Slider* sender,
     return;
   }
   hue_ = hue_slider_->GetHue();
-  hue_slider_->SetShowsHue(true);
   UpdateSwatches();
   ScheduleApply();
 }
@@ -258,9 +266,7 @@ void SpaceThemeBubble::SliderValueChanged(views::Slider* sender,
 void SpaceThemeBubble::OnSwatchPressed(std::optional<float> hue) {
   hue_ = hue;
   if (hue_slider_) {
-    // Without a hue, the thumb goes back to the start of the track.
-    hue_slider_->SetHue(hue_.value_or(0));
-    hue_slider_->SetShowsHue(hue_.has_value());
+    hue_slider_->SetHue(hue_);
   }
   UpdateSwatches();
   ScheduleApply();
