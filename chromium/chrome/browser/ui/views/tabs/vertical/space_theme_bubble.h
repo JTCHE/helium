@@ -20,6 +20,10 @@ class BrowserWindowInterface;
 class DefaultSpaceColorButton;
 class SpaceColorGrid;
 
+namespace ui {
+class Event;
+}  // namespace ui
+
 // Picks the color of a space from a grid of hues and intensities, or none, so
 // that the space keeps the theme of its profile. The window takes each change
 // while the bubble is open. The caller owns both the bubble and its widget,
@@ -43,7 +47,7 @@ class SpaceThemeBubble : public views::BubbleDialogDelegate {
   void OnBubbleCloseRequested(views::Widget::ClosedReason reason);
 
   void OnColorPicked(const SpaceColor& color);
-  void OnDefaultPressed();
+  void OnDefaultPressed(const ui::Event& event);
 
   // Every change re-themes the whole window, so changes made while dragging
   // reach the window at most once a frame or so.

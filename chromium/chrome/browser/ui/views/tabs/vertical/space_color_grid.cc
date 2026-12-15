@@ -31,8 +31,9 @@ constexpr int kColumns = 25;
 constexpr int kRows = 9;
 constexpr int kDotSpacing = 10;
 constexpr float kDotDiameter = 4.0f;
-// The handle may sit on the outer dots, so the grid leaves room for it.
-constexpr float kHandleDiameter = 20.0f;
+// The handle covers the dots next to it, and may sit on the outer dots, so the
+// grid leaves room for it.
+constexpr float kHandleDiameter = kDotSpacing * 2 + kDotDiameter;
 constexpr float kHandleBorderWidth = 2.0f;
 
 // The hue of the first column. The hue goes around the circle across, and
@@ -70,6 +71,8 @@ SpaceColorGrid::SpaceColorGrid(PickedCallback picked_callback)
       dot_colors_(GetDotColors()) {
   SetFocusBehavior(FocusBehavior::ALWAYS);
   views::FocusRing::Install(this);
+  // The ring follows the theme, which a pick changes.
+  views::FocusRing::Get(this)->SetColorId(ui::kColorFocusableBorderFocused);
   views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
                                                 kHandleDiameter / 2);
   GetViewAccessibility().SetRole(ax::mojom::Role::kColorWell);
@@ -169,14 +172,12 @@ bool SpaceColorGrid::OnKeyPressed(const ui::KeyEvent& event) {
     default:
       return false;
   }
-  // Without a pick, the first key puts the handle on the first dot.
-  SpaceColor color = GetColorAtFraction(0, 0);
-  if (color_) {
-    color.hue = color_->hue + hue_steps * kHueStep;
-    color.intensity = std::clamp(
-        color_->intensity + intensity_steps * kIntensityStep, 0.0f, 1.0f);
-  }
-  Pick(color, /*slide=*/true, /*notify=*/true);
+  // Without a pick, the keys move from the middle of the grid.
+  const SpaceColor from = color_.value_or(GetColorAtFraction(0.5f, 0.5f));
+  Pick(SpaceColor{from.hue + hue_steps * kHueStep,
+                  std::clamp(from.intensity + intensity_steps * kIntensityStep,
+                             0.0f, 1.0f)},
+       /*slide=*/true, /*notify=*/true);
   return true;
 }
 

@@ -4,6 +4,7 @@
 
 #include "chrome/browser/ui/views/tabs/vertical/space_theme_bubble.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -23,6 +24,8 @@
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
+#include "ui/events/event.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect_f.h"
@@ -156,22 +159,22 @@ SpaceThemeBubble::SpaceThemeBubble(views::View* anchor_view,
   // hangs out of that column, into the padding of the bubble. A view draws
   // only inside its parent, so the contents hold the hang.
   constexpr int kButtonPadding = DefaultSpaceColorButton::kPadding;
+  const int dot_inset = SpaceColorGrid::GetDotInset();
+  const int hang = std::max(kButtonPadding, dot_inset);
   set_title_margins(gfx::Insets::TLBR(kPadding, kPadding, 0, kPadding));
   set_margins(
       gfx::Insets::TLBR(kTitleSpacing, 0, kPadding - kButtonPadding, 0));
   auto contents = std::make_unique<views::BoxLayoutView>();
   contents->SetOrientation(views::BoxLayout::Orientation::kVertical);
-  contents->SetInsideBorderInsets(
-      gfx::Insets::VH(0, kPadding - kButtonPadding));
+  contents->SetInsideBorderInsets(gfx::Insets::VH(0, kPadding - hang));
   contents->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStart);
   contents->SetBetweenChildSpacing(kSpacing);
 
   grid_ = contents->AddChildView(std::make_unique<SpaceColorGrid>(
       base::BindRepeating(&SpaceThemeBubble::OnColorPicked,
                           base::Unretained(this))));
-  grid_->SetProperty(
-      views::kMarginsKey,
-      gfx::Insets::VH(0, kButtonPadding - SpaceColorGrid::GetDotInset()));
+  grid_->SetProperty(views::kMarginsKey,
+                     gfx::Insets::VH(0, hang - dot_inset));
   grid_->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_SPACE_COLOR_TITLE));
   grid_->SetColor(color_);
@@ -181,7 +184,8 @@ SpaceThemeBubble::SpaceThemeBubble(views::View* anchor_view,
           base::BindRepeating(&SpaceThemeBubble::OnDefaultPressed,
                               base::Unretained(this))));
   default_button_->SetProperty(
-      views::kMarginsKey, gfx::Insets::TLBR(-kButtonPadding, 0, 0, 0));
+      views::kMarginsKey,
+      gfx::Insets::TLBR(-kButtonPadding, hang - kButtonPadding, 0, 0));
   default_button_->SetSelected(!color_);
 
   SetContentsView(std::move(contents));
@@ -227,11 +231,15 @@ void SpaceThemeBubble::OnColorPicked(const SpaceColor& color) {
   ScheduleApply();
 }
 
-void SpaceThemeBubble::OnDefaultPressed() {
+void SpaceThemeBubble::OnDefaultPressed(const ui::Event& event) {
   color_.reset();
   grid_->SetColor(std::nullopt);
   default_button_->SetSelected(true);
   ScheduleApply();
+  // Enter keeps the pick and closes, as it does in the grid.
+  if (event.IsKeyEvent() && event.AsKeyEvent()->key_code() == ui::VKEY_RETURN) {
+    GetWidget()->Close();
+  }
 }
 
 void SpaceThemeBubble::ScheduleApply() {

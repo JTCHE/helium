@@ -24,35 +24,17 @@ namespace {
 // end, it is the most the screen shows for the hue, which differs from hue to
 // hue. The palette keeps the chroma, see
 // ui::ColorProviderKey::SchemeVariant::kFidelity.
-constexpr double kMinimumChroma = 8.0;
+constexpr double kMinimumChroma = 16.0;
 // More than any hue reaches, so that a color made with it is as vivid as its
 // hue gets.
 constexpr double kUnreachableChroma = 200.0;
-// The tones the seed color may take, which the palette does not keep. They
-// only show the color in a picker. Each hue takes the tone in this range where
-// it gets most vivid, so that yellow, vivid only when light, reads as yellow.
-constexpr double kLowestSeedTone = 60.0;
-constexpr double kHighestSeedTone = 80.0;
-constexpr double kSeedToneStep = 5.0;
+// The tone of the seed color, which the palette does not keep. It only shows
+// the color in a picker, so it is the same for every hue, and the colors of the
+// picker differ only in hue and chroma.
+constexpr double kSeedTone = 65.0;
 // The intensity of a color saved before colors had one, which matches how
 // those colors looked.
 constexpr float kSavedHueIntensity = 0.4f;
-
-double GetMaximumChroma(double hue, double tone) {
-  return material_color_utilities::Hct(hue, kUnreachableChroma, tone)
-      .get_chroma();
-}
-
-double GetSeedTone(double hue) {
-  double seed_tone = kLowestSeedTone;
-  for (double tone = kLowestSeedTone + kSeedToneStep; tone <= kHighestSeedTone;
-       tone += kSeedToneStep) {
-    if (GetMaximumChroma(hue, tone) > GetMaximumChroma(hue, seed_tone)) {
-      seed_tone = tone;
-    }
-  }
-  return seed_tone;
-}
 
 }  // namespace
 
@@ -73,11 +55,12 @@ const SpaceTheme* SpaceTheme::From(const BrowserWindowInterface* browser) {
 
 // static
 SkColor SpaceTheme::GetSeedColor(const SpaceColor& color) {
-  const double tone = GetSeedTone(color.hue);
-  const double maximum_chroma = GetMaximumChroma(color.hue, tone);
+  const double maximum_chroma =
+      material_color_utilities::Hct(color.hue, kUnreachableChroma, kSeedTone)
+          .get_chroma();
   const double chroma =
       kMinimumChroma + (maximum_chroma - kMinimumChroma) * color.intensity;
-  return material_color_utilities::Hct(color.hue, chroma, tone).ToInt();
+  return material_color_utilities::Hct(color.hue, chroma, kSeedTone).ToInt();
 }
 
 void SpaceTheme::SetColor(std::optional<SpaceColor> color) {
