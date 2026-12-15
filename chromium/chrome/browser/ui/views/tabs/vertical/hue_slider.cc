@@ -28,9 +28,13 @@ namespace {
 constexpr float kHueRange = 360;
 constexpr int kPreferredWidth = 200;
 constexpr int kTrackHeight = 12;
-// The thumb is a disc of the picked hue in a white ring.
-constexpr int kThumbDiameter = 20;
-constexpr float kThumbRingWidth = 3;
+// The thumb is a disc of the picked hue in a ring. It is as wide as a swatch
+// above it, so that at either end it lines up with the swatch there.
+constexpr int kThumbDiameter = 24;
+// As thick as the ring around a picked swatch.
+constexpr float kThumbRingWidth = 2;
+// Without a hue, the ring takes the faint tone of a hovered swatch.
+constexpr SkAlpha kMutedRingAlpha = 0x60;
 
 // The track runs through the hues at even steps.
 constexpr int kStopCount = 7;
@@ -100,23 +104,25 @@ void HueSlider::OnPaint(gfx::Canvas* canvas) {
       center_y);
   const gfx::ShadowValues shadows = {
       gfx::ShadowValue(gfx::Vector2d(0, 1), 3, SkColorSetA(SK_ColorBLACK, 64))};
-  // The ring is the color of the ring around a picked swatch.
+  // The ring is the color of the ring around a picked swatch, and is muted
+  // without a hue, so that it does not read as picked.
+  const ui::ColorProvider* const color_provider = GetColorProvider();
   cc::PaintFlags ring_flags;
   ring_flags.setAntiAlias(true);
-  ring_flags.setColor(GetColorProvider()->GetColor(ui::kColorSysOnSurface));
-  ring_flags.setLooper(gfx::CreateShadowDrawLooper(shadows));
-  if (!shows_hue_) {
-    ring_flags.setStyle(cc::PaintFlags::kStroke_Style);
-    ring_flags.setStrokeWidth(kThumbRingWidth);
-    canvas->DrawCircle(thumb_center, kThumbDiameter / 2.f - kThumbRingWidth / 2,
-                       ring_flags);
-    return;
+  const SkColor ring_color = color_provider->GetColor(ui::kColorSysOnSurface);
+  ring_flags.setColor(shows_hue_ ? ring_color
+                                 : SkColorSetA(ring_color, kMutedRingAlpha));
+  if (shows_hue_) {
+    ring_flags.setLooper(gfx::CreateShadowDrawLooper(shadows));
   }
   canvas->DrawCircle(thumb_center, kThumbDiameter / 2.f, ring_flags);
 
+  // Without a hue, the thumb is empty: it takes the color of the background.
   cc::PaintFlags hue_flags;
   hue_flags.setAntiAlias(true);
-  hue_flags.setColor(SpaceTheme::GetColor(GetHue()));
+  hue_flags.setColor(
+      shows_hue_ ? SpaceTheme::GetColor(GetHue())
+                 : color_provider->GetColor(ui::kColorBubbleBackground));
   canvas->DrawCircle(thumb_center, kThumbDiameter / 2.f - kThumbRingWidth,
                      hue_flags);
 }

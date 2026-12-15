@@ -22,8 +22,7 @@ class HueSlider : public views::Slider {
   float GetHue() const;
   void SetHue(float hue);
 
-  // Whether the thumb is filled with the hue. Without a hue, the thumb is an
-  // empty ring.
+  // Whether the slider shows its hue. Without a hue, the thumb is empty.
   void SetShowsHue(bool shows_hue);
 
  private:

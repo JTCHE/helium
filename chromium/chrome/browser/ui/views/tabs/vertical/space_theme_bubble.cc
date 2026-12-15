@@ -41,7 +41,8 @@
 
 namespace {
 
-constexpr int kSpacing = 16;
+// The swatches and the slider are one choice, so they sit close.
+constexpr int kSpacing = 10;
 
 constexpr base::TimeDelta kApplyDelay = base::Milliseconds(60);
 
@@ -82,12 +83,26 @@ class SpaceColorSwatch : public views::Button {
     views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::OFF);
     SetPreferredSize(gfx::Size(kDiameter, kDiameter));
     views::InstallCircleHighlightPathGenerator(this);
+    // The row is one stop for Tab, and the arrow keys move along it.
+    SetGroup(kGroup);
     const std::u16string name = l10n_util::GetStringUTF16(swatch.name_id);
     SetTooltipText(name);
     GetViewAccessibility().SetName(name);
   }
 
   std::optional<float> hue() const { return hue_; }
+
+  // views::View:
+  bool IsGroupFocusTraversable() const override { return false; }
+  // Tab lands on the picked swatch.
+  views::View* GetSelectedViewForGroup(int group) override {
+    for (views::View* const sibling : parent()->children()) {
+      if (static_cast<SpaceColorSwatch*>(sibling)->selected_) {
+        return sibling;
+      }
+    }
+    return views::Button::GetSelectedViewForGroup(group);
+  }
 
   void SetSelected(bool selected) {
     if (selected_ != selected) {
@@ -123,18 +138,24 @@ class SpaceColorSwatch : public views::Button {
       canvas->DrawCircle(center, radius, flags);
       return;
     }
-    // An empty disc: an outline crossed by a line.
+    // An empty disc: an outline crossed by a line. Once picked, the ring
+    // around it takes the place of the outline.
     flags.setStyle(cc::PaintFlags::kStroke_Style);
     flags.setStrokeWidth(kOutlineWidth);
     flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
     flags.setColor(color_provider->GetColor(ui::kColorSysOnSurfaceSubtle));
-    canvas->DrawCircle(center, radius - kOutlineWidth / 2, flags);
-    // The line runs across the disc at 45 degrees, short of its edge.
-    const float reach = radius * 0.5f;
+    if (!selected_) {
+      canvas->DrawCircle(center, radius - kOutlineWidth / 2, flags);
+    }
+    // The line runs across the disc at 45 degrees, short of its edge, or of
+    // the ring that takes its place.
+    const float reach =
+        (selected_ ? kDiameter / 2.f - kRingWidth : radius) * 0.5f;
     canvas->DrawLine(center + gfx::Vector2dF(-reach, reach),
                      center + gfx::Vector2dF(reach, -reach), flags);
   }
 
+  static constexpr int kGroup = 1;
   static constexpr SkAlpha kHoverAlpha = 0x60;
   static constexpr float kOutlineWidth = 1.5f;
 
@@ -237,9 +258,8 @@ void SpaceThemeBubble::SliderValueChanged(views::Slider* sender,
 void SpaceThemeBubble::OnSwatchPressed(std::optional<float> hue) {
   hue_ = hue;
   if (hue_slider_) {
-    if (hue_) {
-      hue_slider_->SetHue(*hue_);
-    }
+    // Without a hue, the thumb goes back to the start of the track.
+    hue_slider_->SetHue(hue_.value_or(0));
     hue_slider_->SetShowsHue(hue_.has_value());
   }
   UpdateSwatches();
