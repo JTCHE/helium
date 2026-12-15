@@ -10,6 +10,7 @@
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/memory/weak_ptr.h"
+#include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -23,6 +24,7 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
+#include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
 #include "ui/base/models/image_model.h"
 
 namespace spaces {
@@ -113,6 +115,12 @@ void ShowSpace(BrowserWindowInterface* space) {
 }
 
 std::u16string GetSpaceName(BrowserWindowInterface* space) {
+  const std::string& user_title =
+      WindowMetadataController::From(space)->user_title();
+  if (!user_title.empty()) {
+    return base::UTF8ToUTF16(user_title);
+  }
+
   ProfileAttributesEntry* const entry = GetProfileEntry(space);
   return entry ? entry->GetName() : std::u16string();
 }

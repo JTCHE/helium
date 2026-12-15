@@ -10,14 +10,18 @@
 
 #include "base/functional/bind.h"
 #include "base/memory/weak_ptr.h"
+#include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
 #include "chrome/browser/ui/views/tabs/vertical/top_container_button.h"
+#include "chrome/grit/generated_resources.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
+#include "ui/views/controls/menu/menu_runner.h"
 
 namespace {
 
@@ -31,7 +35,9 @@ void ShowSpace(base::WeakPtr<BrowserWindowInterface> space) {
 }  // namespace
 
 SpaceSwitcher::SpaceSwitcher(BrowserWindowInterface* browser)
-    : browser_(browser) {}
+    : browser_(browser) {
+  menu_model_.AddItemWithStringId(IDC_NAME_WINDOW, IDS_NAME_SPACE);
+}
 
 SpaceSwitcher::~SpaceSwitcher() = default;
 
@@ -44,6 +50,7 @@ void SpaceSwitcher::VisibilityChanged(views::View* starting_from,
 
 void SpaceSwitcher::UpdateButtons() {
   RemoveAllChildViews();
+  spaces_.clear();
 
   const std::vector<BrowserWindowInterface*> spaces =
       spaces::GetSpaces(browser_);
@@ -60,13 +67,37 @@ void SpaceSwitcher::UpdateButtons() {
     const std::u16string name = spaces::GetSpaceName(space);
     button->SetTooltipText(name);
     button->GetViewAccessibility().SetName(name);
+    button->set_context_menu_controller(this);
     if (space == browser_) {
       button->SetBackground(views::CreateRoundedRectBackground(
           kColorTabBackgroundActiveFrameActive,
           GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius)));
     }
     AddChildView(std::move(button));
+    spaces_.push_back(space->GetWeakPtr());
   }
+}
+
+void SpaceSwitcher::ShowContextMenuForViewImpl(
+    views::View* source,
+    const gfx::Point& point,
+    ui::mojom::MenuSourceType source_type) {
+  menu_space_ = spaces_[GetIndexOf(source).value()];
+  menu_runner_ = std::make_unique<views::MenuRunner>(
+      &menu_model_, views::MenuRunner::CONTEXT_MENU);
+  menu_runner_->RunMenuAt(GetWidget(), nullptr, gfx::Rect(point, gfx::Size()),
+                          views::MenuAnchorPosition::kTopLeft, source_type);
+}
+
+void SpaceSwitcher::ExecuteCommand(int command_id, int event_flags) {
+  // The space may have closed while the menu was open.
+  if (!menu_space_) {
+    return;
+  }
+
+  // The name prompt belongs to the space, so the space shows first.
+  spaces::ShowSpace(menu_space_.get());
+  chrome::PromptToNameWindow(menu_space_.get());
 }
 
 BEGIN_METADATA(SpaceSwitcher)
