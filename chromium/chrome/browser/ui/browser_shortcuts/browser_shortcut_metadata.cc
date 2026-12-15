@@ -252,6 +252,12 @@ std::optional<BrowserShortcutCommandLabel> GetBrowserShortcutCommandLabel(
       return Label(IDS_SHORTCUT_COMMAND_TOGGLE_ZEN_MODE_TOP_CHROME_PIN);
     case IDC_TOGGLE_ZEN_MODE:
       return Label(IDS_SHORTCUT_COMMAND_TOGGLE_ZEN_MODE);
+    case IDC_NEW_SPACE:
+      return Label(IDS_NEW_SPACE);
+    case IDC_SELECT_NEXT_SPACE:
+      return Label(IDS_SHORTCUT_COMMAND_SELECT_NEXT_SPACE);
+    case IDC_SELECT_PREVIOUS_SPACE:
+      return Label(IDS_SHORTCUT_COMMAND_SELECT_PREVIOUS_SPACE);
     case IDC_CARET_BROWSING_TOGGLE:
       return Label(IDS_SETTINGS_ENABLE_CARET_BROWSING_TITLE);
     case IDC_CLEAR_BROWSING_DATA:
@@ -348,6 +354,7 @@ std::vector<int> GetBrowserShortcutCommandsWithoutDefault(
   commands.push_back(IDC_BROWSER_LAYOUT_COMPACT);
   commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
   commands.push_back(IDC_TOGGLE_ZEN_MODE);
+  commands.push_back(IDC_NEW_SPACE);
   commands.push_back(IDC_OPTIONS);
   return commands;
 }
