@@ -86,6 +86,17 @@ void NewSpaceWithProfile(BrowserWindowInterface* browser,
       base::BindOnce(&OpenSpace, browser->GetWeakPtr()));
 }
 
+void ShowSpaceWithProfile(BrowserWindowInterface* browser,
+                          const base::FilePath& profile_path) {
+  for (BrowserWindowInterface* space : GetSpaces(browser)) {
+    if (space->GetProfile()->GetPath() == profile_path) {
+      ShowSpace(space);
+      return;
+    }
+  }
+  NewSpaceWithProfile(browser, profile_path);
+}
+
 void SelectNextSpace(BrowserWindowInterface* browser) {
   SelectSpace(browser, 1);
 }

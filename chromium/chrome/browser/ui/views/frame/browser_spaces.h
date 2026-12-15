@@ -31,6 +31,12 @@ void NewSpace(BrowserWindowInterface* browser);
 void NewSpaceWithProfile(BrowserWindowInterface* browser,
                          const base::FilePath& profile_path);
 
+// Shows the first space of the window of `browser` with the profile at
+// `profile_path`, or opens one if none has it, so that switching profiles
+// stays in the window.
+void ShowSpaceWithProfile(BrowserWindowInterface* browser,
+                          const base::FilePath& profile_path);
+
 // Shows the space after or before the one of `browser`, in the same window.
 // The order wraps around.
 void SelectNextSpace(BrowserWindowInterface* browser);

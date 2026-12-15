@@ -10,12 +10,16 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/scoped_observation.h"
+#include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/layout/box_layout_view.h"
 
 class BrowserWindowInterface;
+class NewSpaceMenuModel;
 class SpaceThemeBubble;
 
 namespace views {
@@ -25,11 +29,12 @@ class Widget;
 
 // A button for every space in the window of `browser`, which shows the space
 // when pressed, and names it or edits its theme from its context menu. The
-// button of the space of `browser` is highlighted. Empty while the window has a
-// single space.
+// button of the space of `browser` is highlighted. A last button opens a new
+// space, with a profile picked from a menu if there are several.
 class SpaceSwitcher : public views::BoxLayoutView,
                       public views::ContextMenuController,
-                      public ui::SimpleMenuModel::Delegate {
+                      public ui::SimpleMenuModel::Delegate,
+                      public BrowserCollectionObserver {
   METADATA_HEADER(SpaceSwitcher, views::BoxLayoutView)
 
  public:
@@ -51,9 +56,17 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // ui::SimpleMenuModel::Delegate:
   void ExecuteCommand(int command_id, int event_flags) override;
 
-  // The spaces of the window change only while another space is shown, so
-  // the buttons are made again each time this space is shown.
+  // BrowserCollectionObserver:
+  void OnBrowserCreated(BrowserWindowInterface* browser) override;
+  void OnBrowserClosed(BrowserWindowInterface* browser) override;
+
+  // Makes the buttons again, for the spaces the window has now.
   void UpdateButtons();
+  // A closing space leaves the window after it tells observers, so the
+  // buttons are made again once it has left.
+  void ScheduleUpdateButtons();
+
+  void OnNewSpacePressed();
 
   const raw_ptr<BrowserWindowInterface> browser_;
 
@@ -66,9 +79,18 @@ class SpaceSwitcher : public views::BoxLayoutView,
   ui::SimpleMenuModel menu_model_{this};
   std::unique_ptr<views::MenuRunner> menu_runner_;
 
+  // The button that opens a new space, and the menu of its profiles.
+  raw_ptr<views::View> new_space_button_ = nullptr;
+  std::unique_ptr<NewSpaceMenuModel> new_space_menu_model_;
+  std::unique_ptr<views::MenuRunner> new_space_menu_runner_;
+
   // The widget goes before the bubble, which is its delegate.
   std::unique_ptr<SpaceThemeBubble> theme_bubble_;
   std::unique_ptr<views::Widget> theme_bubble_widget_;
+
+  base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
+      browser_collection_observation_{this};
+  base::WeakPtrFactory<SpaceSwitcher> weak_ptr_factory_{this};
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_SWITCHER_H_
