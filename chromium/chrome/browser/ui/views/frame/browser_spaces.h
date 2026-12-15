@@ -42,7 +42,18 @@ void ShowSpaceWithProfile(BrowserWindowInterface* browser,
 void SelectNextSpace(BrowserWindowInterface* browser);
 void SelectPreviousSpace(BrowserWindowInterface* browser);
 
-// Every space in the window of `browser`, in the order they were opened.
+// Gives `space` the profile at `profile_path`, once it is loaded. A space
+// cannot change the profile of its tabs, so a new space with that profile takes
+// its place, name and color, and opens its tabs again. Pinned tabs stay with
+// the other spaces of the old profile.
+void SetSpaceProfile(BrowserWindowInterface* space,
+                     const base::FilePath& profile_path);
+
+// Moves `space` to `index` among the spaces of its window, and saves the new
+// order of the spaces for the next session.
+void MoveSpace(BrowserWindowInterface* space, size_t index);
+
+// Every space in the window of `browser`, in the order the user gave them.
 std::vector<BrowserWindowInterface*> GetSpaces(BrowserWindowInterface* browser);
 
 // Shows `space` in its window.

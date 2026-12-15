@@ -21,20 +21,32 @@ class SpaceGroup {
   // The key of the group id in the extra data of a saved window.
   static constexpr char kSessionKey[] = "space_group";
 
-  SpaceGroup(BrowserWindowInterface& browser, std::string id);
+  // The key of the place of a space in its window, in the extra data of a
+  // saved window.
+  static constexpr char kOrderSessionKey[] = "space_order";
+
+  SpaceGroup(BrowserWindowInterface& browser, std::string id, int order = -1);
   SpaceGroup(const SpaceGroup&) = delete;
   SpaceGroup& operator=(const SpaceGroup&) = delete;
   ~SpaceGroup();
 
   static const SpaceGroup* From(const BrowserWindowInterface* browser);
+  static SpaceGroup* From(BrowserWindowInterface* browser);
 
   // A new id, for a window that has no group yet.
   static std::string NewId();
 
   const std::string& id() const { return id_; }
 
+  // The place of the space among the spaces of its window, as the user last
+  // ordered them, or -1 if the user never did. A space without one goes after
+  // the others.
+  int order() const { return order_; }
+  void set_order(int order) { order_ = order; }
+
  private:
   const std::string id_;
+  int order_ = -1;
   ui::ScopedUnownedUserData<SpaceGroup> scoped_unowned_user_data_;
 };
 

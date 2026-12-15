@@ -11,8 +11,11 @@
 
 DEFINE_USER_DATA(SpaceGroup);
 
-SpaceGroup::SpaceGroup(BrowserWindowInterface& browser, std::string id)
+SpaceGroup::SpaceGroup(BrowserWindowInterface& browser,
+                       std::string id,
+                       int order)
     : id_(std::move(id)),
+      order_(order),
       scoped_unowned_user_data_(browser.GetUnownedUserDataHost(), *this) {}
 
 SpaceGroup::~SpaceGroup() = default;
@@ -23,6 +26,10 @@ const SpaceGroup* SpaceGroup::From(const BrowserWindowInterface* browser) {
 }
 
 // static
+SpaceGroup* SpaceGroup::From(BrowserWindowInterface* browser) {
+  return browser ? Get(browser->GetUnownedUserDataHost()) : nullptr;
+}
+
 std::string SpaceGroup::NewId() {
   return base::Uuid::GenerateRandomV4().AsLowercaseString();
 }

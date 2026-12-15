@@ -111,17 +111,11 @@ class DefaultSpaceColorButton : public views::Button {
     const gfx::PointF center(
         GetMirroredXInView(kPadding + kDiscDiameter / 2),
         GetLocalBounds().CenterPoint().y());
-    const SkColor line_color =
-        color_provider->GetColor(ui::kColorSysOnSurfaceSubtle);
-    flags.setStyle(cc::PaintFlags::kStroke_Style);
-    flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
-    flags.setStrokeWidth(kLineWidth);
-    flags.setColor(line_color);
-    canvas->DrawCircle(center, (kDiscDiameter - kLineWidth) / 2, flags);
-    const float reach = kDiscDiameter / 2 * 0.7f;
-    canvas->DrawLine(center + gfx::Vector2dF(-reach, reach),
-                     center + gfx::Vector2dF(reach, -reach), flags);
+    // A gray disc, like the dots of the grid.
+    flags.setColor(color_provider->GetColor(ui::kColorSysOnSurfaceSubtle));
+    canvas->DrawCircle(center, kDiscDiameter / 2, flags);
     if (selected_) {
+      flags.setStyle(cc::PaintFlags::kStroke_Style);
       flags.setStrokeWidth(kRingWidth);
       flags.setColor(color_provider->GetColor(ui::kColorSysOnSurface));
       canvas->DrawCircle(center, kDiscDiameter / 2 + kRingGap + kRingWidth / 2,
@@ -133,7 +127,6 @@ class DefaultSpaceColorButton : public views::Button {
   static constexpr int kDiscDiameter = 10;
   static constexpr float kRingGap = 2.0f;
   static constexpr float kRingWidth = 2.0f;
-  static constexpr float kLineWidth = 1.5f;
   // The room the disc takes before the name.
   static constexpr int kDiscRoom = kDiscDiameter + 8;
   // The corners of the hover curve around the disc, at the padding from it.

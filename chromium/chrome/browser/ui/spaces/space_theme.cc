@@ -100,12 +100,14 @@ void SpaceTheme::RestoreFromSessionValue(std::string_view value) {
 }
 
 void SpaceTheme::ApplyTo(ui::ColorProviderKey& key) const {
+  // A custom theme would paint over the color of the space.
+  key.custom_theme = nullptr;
+  // A space without a color is neutral, whatever the theme of its profile.
   if (!color_) {
+    key.user_color_source = ui::ColorProviderKey::UserColorSource::kGrayscale;
     return;
   }
   key.user_color = GetSeedColor(*color_);
   key.user_color_source = ui::ColorProviderKey::UserColorSource::kAccent;
   key.scheme_variant = ui::ColorProviderKey::SchemeVariant::kFidelity;
-  // A custom theme would paint over the color of the space.
-  key.custom_theme = nullptr;
 }

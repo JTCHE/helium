@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+#include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
@@ -19,7 +20,6 @@
 #include "ui/views/layout/box_layout_view.h"
 
 class BrowserWindowInterface;
-class NewSpaceMenuModel;
 class SpaceThemeBubble;
 
 namespace views {
@@ -27,10 +27,11 @@ class MenuRunner;
 class Widget;
 }  // namespace views
 
-// A button for every space in the window of `browser`, which shows the space
-// when pressed, and names it or edits its theme from its context menu. The
-// button of the space of `browser` is highlighted. A last button opens a new
-// space, with a profile picked from a menu if there are several.
+// A dot in its color for every space in the window of `browser`, which shows
+// the space when pressed, moves it when dragged along the others, and names
+// it, colors it, gives it another profile or closes it from its context menu.
+// The dot of the space of `browser` is highlighted. A last button opens a new
+// space with the profile of `browser`.
 class SpaceSwitcher : public views::BoxLayoutView,
                       public views::ContextMenuController,
                       public ui::SimpleMenuModel::Delegate,
@@ -42,6 +43,12 @@ class SpaceSwitcher : public views::BoxLayoutView,
   SpaceSwitcher(const SpaceSwitcher&) = delete;
   SpaceSwitcher& operator=(const SpaceSwitcher&) = delete;
   ~SpaceSwitcher() override;
+
+  // A dot being dragged takes the place of the dots the pointer passed, at
+  // `point` in the coordinates of the switcher. The space moves when the dot
+  // is dropped.
+  void OnSpaceDragged(views::View* button, const gfx::Point& point);
+  void OnSpaceDropped(views::View* button);
 
  private:
   // views::View:
@@ -55,6 +62,8 @@ class SpaceSwitcher : public views::BoxLayoutView,
 
   // ui::SimpleMenuModel::Delegate:
   void ExecuteCommand(int command_id, int event_flags) override;
+  bool IsCommandIdEnabled(int command_id) const override;
+  bool IsCommandIdChecked(int command_id) const override;
 
   // BrowserCollectionObserver:
   void OnBrowserCreated(BrowserWindowInterface* browser) override;
@@ -66,23 +75,19 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // buttons are made again once it has left.
   void ScheduleUpdateButtons();
 
-  void OnNewSpacePressed();
-
   const raw_ptr<BrowserWindowInterface> browser_;
 
-  // The space of each button, in the order of the buttons.
+  // The space of each dot, in the order of the dots.
   std::vector<base::WeakPtr<BrowserWindowInterface>> spaces_;
 
   // The button and the space the context menu is open for.
   raw_ptr<views::View> menu_button_ = nullptr;
   base::WeakPtr<BrowserWindowInterface> menu_space_;
   ui::SimpleMenuModel menu_model_{this};
+  // The profiles the space can take, in the order of the profile menu.
+  ui::SimpleMenuModel profile_menu_model_{this};
+  std::vector<base::FilePath> profile_paths_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
-
-  // The button that opens a new space, and the menu of its profiles.
-  raw_ptr<views::View> new_space_button_ = nullptr;
-  std::unique_ptr<NewSpaceMenuModel> new_space_menu_model_;
-  std::unique_ptr<views::MenuRunner> new_space_menu_runner_;
 
   // The widget goes before the bubble, which is its delegate.
   std::unique_ptr<SpaceThemeBubble> theme_bubble_;
