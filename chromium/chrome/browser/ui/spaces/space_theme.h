@@ -1,0 +1,65 @@
+// Copyright 2026 The Helium Authors
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+#ifndef CHROME_BROWSER_UI_SPACES_SPACE_THEME_H_
+#define CHROME_BROWSER_UI_SPACES_SPACE_THEME_H_
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "base/callback_list.h"
+#include "base/functional/callback_forward.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
+
+class BrowserWindowInterface;
+
+namespace ui {
+struct ColorProviderKey;
+}  // namespace ui
+
+// The color of a space, which themes the window while it shows the space. The
+// color is a hue; a space without one keeps the theme of its profile.
+class SpaceTheme {
+ public:
+  DECLARE_USER_DATA(SpaceTheme);
+
+  // The key of the theme in the extra data of a saved window.
+  static constexpr char kSessionKey[] = "space_theme";
+
+  explicit SpaceTheme(BrowserWindowInterface& browser);
+  SpaceTheme(const SpaceTheme&) = delete;
+  SpaceTheme& operator=(const SpaceTheme&) = delete;
+  ~SpaceTheme();
+
+  static SpaceTheme* From(BrowserWindowInterface* browser);
+  static const SpaceTheme* From(const BrowserWindowInterface* browser);
+
+  // The color that the window is themed from for `hue`, in degrees.
+  static SkColor GetColor(float hue);
+
+  std::optional<float> hue() const { return hue_; }
+  void SetHue(std::optional<float> hue);
+
+  // Runs `callback` after every change of the hue.
+  base::CallbackListSubscription RegisterChangedCallback(
+      base::RepeatingClosure callback);
+
+  // The hue as it is saved in a session, and back. A space without a hue
+  // saves an empty value.
+  std::string ToSessionValue() const;
+  void RestoreFromSessionValue(std::string_view value);
+
+  // Themes the window from the hue, if the space has one.
+  void ApplyTo(ui::ColorProviderKey& key) const;
+
+ private:
+  std::optional<float> hue_;
+
+  base::RepeatingClosureList changed_callbacks_;
+  ui::ScopedUnownedUserData<SpaceTheme> scoped_unowned_user_data_;
+};
+
+#endif  // CHROME_BROWSER_UI_SPACES_SPACE_THEME_H_

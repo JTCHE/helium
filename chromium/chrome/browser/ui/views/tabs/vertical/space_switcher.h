@@ -16,14 +16,17 @@
 #include "ui/views/layout/box_layout_view.h"
 
 class BrowserWindowInterface;
+class SpaceThemeBubble;
 
 namespace views {
 class MenuRunner;
+class Widget;
 }  // namespace views
 
 // A button for every space in the window of `browser`, which shows the space
-// when pressed, and names it from its context menu. The button of the space
-// of `browser` is highlighted. Empty while the window has a single space.
+// when pressed, and names it or edits its theme from its context menu. The
+// button of the space of `browser` is highlighted. Empty while the window has a
+// single space.
 class SpaceSwitcher : public views::BoxLayoutView,
                       public views::ContextMenuController,
                       public ui::SimpleMenuModel::Delegate {
@@ -57,10 +60,15 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // The space of each button, in the order of the buttons.
   std::vector<base::WeakPtr<BrowserWindowInterface>> spaces_;
 
-  // The space whose button the context menu is open for.
+  // The button and the space the context menu is open for.
+  raw_ptr<views::View> menu_button_ = nullptr;
   base::WeakPtr<BrowserWindowInterface> menu_space_;
   ui::SimpleMenuModel menu_model_{this};
   std::unique_ptr<views::MenuRunner> menu_runner_;
+
+  // The widget goes before the bubble, which is its delegate.
+  std::unique_ptr<SpaceThemeBubble> theme_bubble_;
+  std::unique_ptr<views::Widget> theme_bubble_widget_;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_SWITCHER_H_

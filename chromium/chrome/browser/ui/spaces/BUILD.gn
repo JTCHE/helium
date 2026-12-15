@@ -13,3 +13,19 @@ source_set("space_group") {
     "//chrome/browser/ui/browser_window",
   ]
 }
+
+source_set("space_theme") {
+  sources = [
+    "space_theme.cc",
+    "space_theme.h",
+  ]
+  public_deps = [
+    "//base",
+    "//skia",
+    "//ui/base/unowned_user_data",
+  ]
+  deps = [
+    "//chrome/browser/ui/browser_window",
+    "//ui/color",
+  ]
+}
