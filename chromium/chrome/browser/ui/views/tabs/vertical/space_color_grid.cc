@@ -35,6 +35,8 @@ constexpr float kDotDiameter = 4.0f;
 // grid leaves room for it.
 constexpr float kHandleDiameter = kDotSpacing * 2 + kDotDiameter;
 constexpr float kHandleBorderWidth = 2.0f;
+// The focus ring keeps this much room around the outer dots.
+constexpr int kFocusRingGap = 4;
 
 // The hue of the first column. The hue goes around the circle across, and
 // stops one column short of the first hue, so no two columns match.
@@ -73,8 +75,9 @@ SpaceColorGrid::SpaceColorGrid(PickedCallback picked_callback)
   views::FocusRing::Install(this);
   // The ring follows the theme, which a pick changes.
   views::FocusRing::Get(this)->SetColorId(ui::kColorFocusableBorderFocused);
-  views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
-                                                kHandleDiameter / 2);
+  views::InstallRoundRectHighlightPathGenerator(
+      this, gfx::Insets(GetDotInset() - kFocusRingGap),
+      kDotDiameter / 2 + kFocusRingGap);
   GetViewAccessibility().SetRole(ax::mojom::Role::kColorWell);
   handle_animation_.SetSlideDuration(kHandleSlideDuration);
   handle_animation_.SetTweenType(gfx::Tween::EASE_OUT);
@@ -121,7 +124,16 @@ void SpaceColorGrid::OnPaint(gfx::Canvas* canvas) {
     }
   }
 
+  // With focus and no pick, a hollow handle shows where the arrow keys start.
   if (!color_) {
+    if (HasFocus()) {
+      flags.setStyle(cc::PaintFlags::kStroke_Style);
+      flags.setStrokeWidth(kHandleBorderWidth);
+      flags.setColor(
+          GetColorProvider()->GetColor(ui::kColorSysOnSurfaceSubtle));
+      canvas->DrawCircle(GetPointOfColor(GetColorAtFraction(0.5f, 0.5f)),
+                         (kHandleDiameter - kHandleBorderWidth) / 2, flags);
+    }
     return;
   }
   const gfx::PointF center = GetHandleCenter();
@@ -132,6 +144,16 @@ void SpaceColorGrid::OnPaint(gfx::Canvas* canvas) {
   flags.setColor(GetColorProvider()->GetColor(ui::kColorSysOnSurface));
   canvas->DrawCircle(center, (kHandleDiameter - kHandleBorderWidth) / 2,
                      flags);
+}
+
+void SpaceColorGrid::OnFocus() {
+  views::View::OnFocus();
+  SchedulePaint();
+}
+
+void SpaceColorGrid::OnBlur() {
+  views::View::OnBlur();
+  SchedulePaint();
 }
 
 bool SpaceColorGrid::OnMousePressed(const ui::MouseEvent& event) {
