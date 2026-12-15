@@ -7,7 +7,12 @@
 #include <algorithm>
 #include <vector>
 
+#include "base/files/file_path.h"
+#include "base/functional/bind.h"
+#include "base/memory/weak_ptr.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -38,15 +43,31 @@ void SelectSpace(BrowserWindowInterface* browser, int offset) {
   space_views[target_index]->Activate();
 }
 
-}  // namespace
+void OpenSpace(base::WeakPtr<BrowserWindowInterface> browser,
+               Profile* profile) {
+  // The window may have closed while the profile loaded.
+  if (!browser || !profile) {
+    return;
+  }
 
-void NewSpace(BrowserWindowInterface* browser) {
-  BrowserWindowCreateParams params(*browser->GetProfile(),
-                                   /*from_user_gesture=*/true);
-  params.space_window_browser = browser;
+  BrowserWindowCreateParams params(*profile, /*from_user_gesture=*/true);
+  params.space_window_browser = browser.get();
   BrowserWindowInterface* const space = CreateBrowserWindow(std::move(params));
   chrome::NewTab(space, NewTabTypes::kNewTabCommand);
   space->GetWindow()->Show();
+}
+
+}  // namespace
+
+void NewSpace(BrowserWindowInterface* browser) {
+  OpenSpace(browser->GetWeakPtr(), browser->GetProfile());
+}
+
+void NewSpaceWithProfile(BrowserWindowInterface* browser,
+                         const base::FilePath& profile_path) {
+  g_browser_process->profile_manager()->LoadProfileByPath(
+      profile_path, /*incognito=*/false,
+      base::BindOnce(&OpenSpace, browser->GetWeakPtr()));
 }
 
 void SelectNextSpace(BrowserWindowInterface* browser) {
