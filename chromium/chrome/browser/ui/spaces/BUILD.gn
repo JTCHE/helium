@@ -26,6 +26,7 @@ source_set("space_theme") {
   ]
   deps = [
     "//chrome/browser/ui/browser_window",
+    "//third_party/material_color_utilities",
     "//ui/color",
   ]
 }

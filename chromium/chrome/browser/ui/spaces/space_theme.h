@@ -20,8 +20,17 @@ namespace ui {
 struct ColorProviderKey;
 }  // namespace ui
 
-// The color of a space, which themes the window while it shows the space. The
-// color is a hue; a space without one keeps the theme of its profile.
+// The color of a space: a hue, in degrees, and an intensity, from 0, nearly
+// gray, to 1, as vivid as the hue gets.
+struct SpaceColor {
+  float hue = 0;
+  float intensity = 0;
+
+  bool operator==(const SpaceColor&) const = default;
+};
+
+// The color of a space, which themes the window while it shows the space. A
+// space without one keeps the theme of its profile.
 class SpaceTheme {
  public:
   DECLARE_USER_DATA(SpaceTheme);
@@ -37,26 +46,27 @@ class SpaceTheme {
   static SpaceTheme* From(BrowserWindowInterface* browser);
   static const SpaceTheme* From(const BrowserWindowInterface* browser);
 
-  // The color that the window is themed from for `hue`, in degrees.
-  static SkColor GetColor(float hue);
+  // The color that the window is themed from for `color`, which also stands
+  // for it in a picker.
+  static SkColor GetSeedColor(const SpaceColor& color);
 
-  std::optional<float> hue() const { return hue_; }
-  void SetHue(std::optional<float> hue);
+  std::optional<SpaceColor> color() const { return color_; }
+  void SetColor(std::optional<SpaceColor> color);
 
-  // Runs `callback` after every change of the hue.
+  // Runs `callback` after every change of the color.
   base::CallbackListSubscription RegisterChangedCallback(
       base::RepeatingClosure callback);
 
-  // The hue as it is saved in a session, and back. A space without a hue
+  // The color as it is saved in a session, and back. A space without a color
   // saves an empty value.
   std::string ToSessionValue() const;
   void RestoreFromSessionValue(std::string_view value);
 
-  // Themes the window from the hue, if the space has one.
+  // Themes the window from the color, if the space has one.
   void ApplyTo(ui::ColorProviderKey& key) const;
 
  private:
-  std::optional<float> hue_;
+  std::optional<SpaceColor> color_;
 
   base::RepeatingClosureList changed_callbacks_;
   ui::ScopedUnownedUserData<SpaceTheme> scoped_unowned_user_data_;

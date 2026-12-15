@@ -7,26 +7,24 @@
 
 #include <memory>
 #include <optional>
-#include <vector>
 
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
+#include "chrome/browser/ui/spaces/space_theme.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
-#include "ui/views/controls/slider.h"
 #include "ui/views/widget/widget.h"
 
 class BrowserWindowInterface;
-class HueSlider;
-class SpaceColorSwatch;
+class DefaultSpaceColorButton;
+class SpaceColorGrid;
 
-// Picks the color of a space: none, so that it keeps the theme of its
-// profile, one of a few swatches, or any hue on a slider. The window takes
-// each change while the bubble is open. The caller owns both the bubble and
-// its widget, which it gets from Show(), and destroys the widget first.
-class SpaceThemeBubble : public views::BubbleDialogDelegate,
-                         public views::SliderListener {
+// Picks the color of a space from a grid of hues and intensities, or none, so
+// that the space keeps the theme of its profile. The window takes each change
+// while the bubble is open. The caller owns both the bubble and its widget,
+// which it gets from Show(), and destroys the widget first.
+class SpaceThemeBubble : public views::BubbleDialogDelegate {
  public:
   SpaceThemeBubble(views::View* anchor_view, BrowserWindowInterface* space);
   SpaceThemeBubble(const SpaceThemeBubble&) = delete;
@@ -40,19 +38,12 @@ class SpaceThemeBubble : public views::BubbleDialogDelegate,
   // views::WidgetDelegate:
   void WindowClosing() override;
 
-  // views::SliderListener:
-  void SliderValueChanged(views::Slider* sender,
-                          float value,
-                          float old_value,
-                          views::SliderChangeReason reason) override;
-
   // Escape puts back the color the space had when the bubble opened; any
   // other way of closing keeps the new color.
   void OnBubbleCloseRequested(views::Widget::ClosedReason reason);
 
-  void OnSwatchPressed(std::optional<float> hue);
-  // Rings the swatch of the hue, if any.
-  void UpdateSwatches();
+  void OnColorPicked(const SpaceColor& color);
+  void OnDefaultPressed();
 
   // Every change re-themes the whole window, so changes made while dragging
   // reach the window at most once a frame or so.
@@ -64,16 +55,16 @@ class SpaceThemeBubble : public views::BubbleDialogDelegate,
 
   const base::WeakPtr<BrowserWindowInterface> space_;
 
-  std::optional<float> hue_;
-  // The hue when the bubble opened.
-  const std::optional<float> original_hue_;
+  std::optional<SpaceColor> color_;
+  // The color when the bubble opened.
+  const std::optional<SpaceColor> original_color_;
 
   base::OnceClosure close_callback_;
   base::OneShotTimer apply_timer_;
 
   // Null once the widget closes.
-  raw_ptr<HueSlider> hue_slider_ = nullptr;
-  std::vector<raw_ptr<SpaceColorSwatch>> swatches_;
+  raw_ptr<SpaceColorGrid> grid_ = nullptr;
+  raw_ptr<DefaultSpaceColorButton> default_button_ = nullptr;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_THEME_BUBBLE_H_

@@ -6,9 +6,7 @@
 
 #include <memory>
 #include <optional>
-#include <string>
 #include <utility>
-#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/time/time.h"
@@ -18,9 +16,8 @@
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
-#include "chrome/browser/ui/views/tabs/vertical/hue_slider.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_color_grid.h"
 #include "chrome/grit/generated_resources.h"
-#include "components/strings/grit/components_strings.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
@@ -30,79 +27,62 @@
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/views/accessibility/view_accessibility.h"
-#include "ui/views/animation/ink_drop.h"
-#include "ui/views/animation/ink_drop_host.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
+#include "ui/views/controls/label.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/box_layout_view.h"
+#include "ui/views/style/typography.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/widget/widget.h"
 
 namespace {
 
-// The swatches and the slider are one choice, so they sit close.
-constexpr int kSpacing = 6;
+// The bubble keeps the same room on every side.
+constexpr int kPadding = 16;
+// The title heads the grid, so it sits closer to it than the grid sits to the
+// button below, which is another way to pick.
+constexpr int kTitleSpacing = 4;
+constexpr int kSpacing = 8;
 
 constexpr base::TimeDelta kApplyDelay = base::Milliseconds(60);
 
-struct Swatch {
-  std::optional<float> hue;
-  int name_id;
-};
-
-// The swatches run in the order of the hue slider, after the swatch without a
-// color.
-constexpr Swatch kSwatches[] = {
-    {std::nullopt, IDS_SPACE_COLOR_DEFAULT}, {0, IDS_TAB_GROUP_COLOR_RED},
-    {25, IDS_TAB_GROUP_COLOR_ORANGE},        {50, IDS_TAB_GROUP_COLOR_YELLOW},
-    {135, IDS_TAB_GROUP_COLOR_GREEN},        {185, IDS_TAB_GROUP_COLOR_CYAN},
-    {215, IDS_TAB_GROUP_COLOR_BLUE},         {270, IDS_TAB_GROUP_COLOR_PURPLE},
-    {320, IDS_TAB_GROUP_COLOR_PINK},
-};
-
 }  // namespace
 
-// A disc of one hue, or, for no hue, an empty disc crossed by a line. A ring
-// outside it marks the hue of the space, and shows faintly on hover.
-class SpaceColorSwatch : public views::Button {
-  METADATA_HEADER(SpaceColorSwatch, views::Button)
+// Picks no color. A disc crossed by a line stands for it, next to its name. A
+// ring around the disc shows that the space has no color, as a ring in the
+// grid shows its color.
+class DefaultSpaceColorButton : public views::Button {
+  METADATA_HEADER(DefaultSpaceColorButton, views::Button)
 
  public:
-  static constexpr int kSwatchDiameter = 24;
-  static constexpr int kRingGap = 2;
-  static constexpr int kRingWidth = 2;
-  // The ring hangs into the space around the row.
-  static constexpr int kRingOutset = kRingGap + kRingWidth;
-  static constexpr int kDiameter = kSwatchDiameter + 2 * kRingOutset;
+  // The hover fills this much room on every side of the disc and the name,
+  // which hangs out of the column of the bubble.
+  static constexpr int kPadding = 8;
 
-  SpaceColorSwatch(PressedCallback callback, const Swatch& swatch)
-      : views::Button(std::move(callback)), hue_(swatch.hue) {
+  explicit DefaultSpaceColorButton(PressedCallback callback)
+      : views::Button(std::move(callback)) {
+    // Focus rings the hover, inside it, so that it stays clear of the edge of
+    // the bubble.
     views::FocusRing::Install(this);
-    // The ring shows the hover, which a tint would hide.
-    views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::OFF);
-    SetPreferredSize(gfx::Size(kDiameter, kDiameter));
-    views::InstallCircleHighlightPathGenerator(this);
-    // The row is one stop for Tab, and the arrow keys move along it.
-    SetGroup(kGroup);
-    const std::u16string name = l10n_util::GetStringUTF16(swatch.name_id);
-    SetTooltipText(name);
+    views::FocusRing* const focus_ring = views::FocusRing::Get(this);
+    focus_ring->SetOutsetFocusRingDisabled(true);
+    focus_ring->SetHaloInset(views::FocusRing::kDefaultHaloThickness / 2);
+    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
+                                                  kCornerRadius);
+    auto* const layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal,
+        gfx::Insets::TLBR(kPadding, kPadding + kDiscRoom, kPadding,
+                          kPadding)));
+    layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+    const std::u16string name =
+        l10n_util::GetStringUTF16(IDS_SPACE_COLOR_DEFAULT);
+    auto* const label = AddChildView(std::make_unique<views::Label>(
+        name, views::style::CONTEXT_DIALOG_BODY_TEXT));
+    label->SetCanProcessEventsWithinSubtree(false);
     GetViewAccessibility().SetName(name);
-  }
-
-  std::optional<float> hue() const { return hue_; }
-
-  // views::View:
-  bool IsGroupFocusTraversable() const override { return false; }
-  // Tab lands on the picked swatch.
-  views::View* GetSelectedViewForGroup(int group) override {
-    for (views::View* const sibling : parent()->children()) {
-      if (static_cast<SpaceColorSwatch*>(sibling)->selected_) {
-        return sibling;
-      }
-    }
-    return views::Button::GetSelectedViewForGroup(group);
   }
 
   void SetSelected(bool selected) {
@@ -116,103 +96,93 @@ class SpaceColorSwatch : public views::Button {
   // views::Button:
   void PaintButtonContents(gfx::Canvas* canvas) override {
     const ui::ColorProvider* const color_provider = GetColorProvider();
-    const SkColor ring_color = color_provider->GetColor(ui::kColorSysOnSurface);
-    const gfx::PointF center = gfx::RectF(GetLocalBounds()).CenterPoint();
-    const bool hovered =
-        GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
-    if (selected_ || hovered) {
-      cc::PaintFlags ring_flags;
-      ring_flags.setAntiAlias(true);
-      ring_flags.setStyle(cc::PaintFlags::kStroke_Style);
-      ring_flags.setStrokeWidth(kRingWidth);
-      ring_flags.setColor(selected_ ? ring_color
-                                    : SkColorSetA(ring_color, kHoverAlpha));
-      canvas->DrawCircle(center, kDiameter / 2.f - kRingWidth / 2.f,
-                         ring_flags);
-    }
-
-    const float radius = kSwatchDiameter / 2.f;
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
-    if (hue_) {
-      flags.setColor(SpaceTheme::GetColor(*hue_));
-      canvas->DrawCircle(center, radius, flags);
-      return;
+    if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
+      flags.setColor(
+          color_provider->GetColor(ui::kColorSysStateHoverOnSubtle));
+      canvas->DrawRoundRect(GetLocalBounds(), kCornerRadius, flags);
     }
-    // An empty disc: an outline crossed by a line. Once picked, the ring
-    // around it takes the place of the outline.
-    flags.setStyle(cc::PaintFlags::kStroke_Style);
-    flags.setStrokeWidth(kOutlineWidth);
-    flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
+
+    // The disc sits where the first column of dots sits in the grid above.
+    const gfx::PointF center(
+        GetMirroredXInView(kPadding + kDiscDiameter / 2),
+        GetLocalBounds().CenterPoint().y());
     const SkColor line_color =
         color_provider->GetColor(ui::kColorSysOnSurfaceSubtle);
-    if (!selected_) {
-      // The outline is fainter than the ring of a picked swatch.
-      flags.setColor(SkColorSetA(line_color, kOutlineAlpha));
-      canvas->DrawCircle(center, radius - kOutlineWidth / 2, flags);
-    }
+    flags.setStyle(cc::PaintFlags::kStroke_Style);
+    flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
+    flags.setStrokeWidth(kLineWidth);
     flags.setColor(line_color);
-    // The line runs across the disc at 45 degrees, short of its edge, or of
-    // the ring that takes its place.
-    const float reach =
-        (selected_ ? kDiameter / 2.f - kRingWidth : radius) * 0.5f;
+    canvas->DrawCircle(center, (kDiscDiameter - kLineWidth) / 2, flags);
+    const float reach = kDiscDiameter / 2 * 0.7f;
     canvas->DrawLine(center + gfx::Vector2dF(-reach, reach),
                      center + gfx::Vector2dF(reach, -reach), flags);
+    if (selected_) {
+      flags.setStrokeWidth(kRingWidth);
+      flags.setColor(color_provider->GetColor(ui::kColorSysOnSurface));
+      canvas->DrawCircle(center, kDiscDiameter / 2 + kRingGap + kRingWidth / 2,
+                         flags);
+    }
   }
 
-  static constexpr int kGroup = 1;
-  static constexpr SkAlpha kHoverAlpha = 0x60;
-  static constexpr float kOutlineWidth = 1.5f;
-  static constexpr SkAlpha kOutlineAlpha = 0x66;
+  // The disc, its ring and the dots of the grid share their sizes.
+  static constexpr int kDiscDiameter = 10;
+  static constexpr float kRingGap = 2.0f;
+  static constexpr float kRingWidth = 2.0f;
+  static constexpr float kLineWidth = 1.5f;
+  // The room the disc takes before the name.
+  static constexpr int kDiscRoom = kDiscDiameter + 8;
+  // The corners of the hover curve around the disc, at the padding from it.
+  static constexpr int kCornerRadius = kDiscDiameter / 2 + kPadding;
 
-  const std::optional<float> hue_;
   bool selected_ = false;
 };
 
-BEGIN_METADATA(SpaceColorSwatch)
+BEGIN_METADATA(DefaultSpaceColorButton)
 END_METADATA
 
 SpaceThemeBubble::SpaceThemeBubble(views::View* anchor_view,
                                    BrowserWindowInterface* space)
     : views::BubbleDialogDelegate(anchor_view, views::BubbleBorder::LEFT_TOP),
       space_(space->GetWeakPtr()),
-      hue_(SpaceTheme::From(space)->hue()),
-      original_hue_(hue_) {
+      color_(SpaceTheme::From(space)->color()),
+      original_color_(color_) {
   SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
   SetShowCloseButton(false);
   SetTitle(IDS_SPACE_COLOR_TITLE);
 
-  // The swatches, not their rings, line up with the title and the slider, so
-  // the contents give the rings room inside the margins of the bubble.
-  constexpr int kRingOutset = SpaceColorSwatch::kRingOutset;
-  set_margins(margins() - gfx::Insets::VH(0, kRingOutset));
+  // The dots and the disc line up with the title. The hover of the button
+  // hangs out of that column, into the padding of the bubble. A view draws
+  // only inside its parent, so the contents hold the hang.
+  constexpr int kButtonPadding = DefaultSpaceColorButton::kPadding;
+  set_title_margins(gfx::Insets::TLBR(kPadding, kPadding, 0, kPadding));
+  set_margins(
+      gfx::Insets::TLBR(kTitleSpacing, 0, kPadding - kButtonPadding, 0));
   auto contents = std::make_unique<views::BoxLayoutView>();
   contents->SetOrientation(views::BoxLayout::Orientation::kVertical);
-  contents->SetInsideBorderInsets(gfx::Insets::VH(0, kRingOutset));
+  contents->SetInsideBorderInsets(
+      gfx::Insets::VH(0, kPadding - kButtonPadding));
+  contents->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStart);
   contents->SetBetweenChildSpacing(kSpacing);
 
-  auto* const swatches =
-      contents->AddChildView(std::make_unique<views::BoxLayoutView>());
-  swatches->SetProperty(views::kMarginsKey,
-                        gfx::Insets::TLBR(-kRingOutset, -kRingOutset,
-                                          -kRingOutset, -kRingOutset));
-  // The slider runs through the swatches, each under its own.
-  std::vector<std::optional<float>> stops;
-  for (const Swatch& swatch : kSwatches) {
-    stops.push_back(swatch.hue);
-    swatches_.push_back(
-        swatches->AddChildView(std::make_unique<SpaceColorSwatch>(
-            base::BindRepeating(&SpaceThemeBubble::OnSwatchPressed,
-                                base::Unretained(this), swatch.hue),
-            swatch)));
-  }
-  UpdateSwatches();
+  grid_ = contents->AddChildView(std::make_unique<SpaceColorGrid>(
+      base::BindRepeating(&SpaceThemeBubble::OnColorPicked,
+                          base::Unretained(this))));
+  grid_->SetProperty(
+      views::kMarginsKey,
+      gfx::Insets::VH(0, kButtonPadding - SpaceColorGrid::GetDotInset()));
+  grid_->GetViewAccessibility().SetName(
+      l10n_util::GetStringUTF16(IDS_SPACE_COLOR_TITLE));
+  grid_->SetColor(color_);
 
-  hue_slider_ = contents->AddChildView(
-      std::make_unique<HueSlider>(this, std::move(stops)));
-  hue_slider_->SetHue(hue_);
-  hue_slider_->GetViewAccessibility().SetName(
-      l10n_util::GetStringUTF16(IDS_SPACE_COLOR_CUSTOM));
+  default_button_ =
+      contents->AddChildView(std::make_unique<DefaultSpaceColorButton>(
+          base::BindRepeating(&SpaceThemeBubble::OnDefaultPressed,
+                              base::Unretained(this))));
+  default_button_->SetProperty(
+      views::kMarginsKey, gfx::Insets::TLBR(-kButtonPadding, 0, 0, 0));
+  default_button_->SetSelected(!color_);
 
   SetContentsView(std::move(contents));
 }
@@ -234,15 +204,15 @@ void SpaceThemeBubble::OnBubbleCloseRequested(
     views::Widget::ClosedReason reason) {
   if (reason == views::Widget::ClosedReason::kEscKeyPressed) {
     apply_timer_.Stop();
-    hue_ = original_hue_;
+    color_ = original_color_;
     Apply();
   }
   std::move(close_callback_).Run();
 }
 
 void SpaceThemeBubble::WindowClosing() {
-  hue_slider_ = nullptr;
-  swatches_.clear();
+  grid_ = nullptr;
+  default_button_ = nullptr;
   // The last change reaches the window even if the bubble closes before the
   // change was due.
   if (apply_timer_.IsRunning()) {
@@ -251,31 +221,17 @@ void SpaceThemeBubble::WindowClosing() {
   }
 }
 
-void SpaceThemeBubble::SliderValueChanged(views::Slider* sender,
-                                          float value,
-                                          float old_value,
-                                          views::SliderChangeReason reason) {
-  if (reason != views::SliderChangeReason::kByUser) {
-    return;
-  }
-  hue_ = hue_slider_->GetHue();
-  UpdateSwatches();
+void SpaceThemeBubble::OnColorPicked(const SpaceColor& color) {
+  color_ = color;
+  default_button_->SetSelected(false);
   ScheduleApply();
 }
 
-void SpaceThemeBubble::OnSwatchPressed(std::optional<float> hue) {
-  hue_ = hue;
-  if (hue_slider_) {
-    hue_slider_->SetHue(hue_);
-  }
-  UpdateSwatches();
+void SpaceThemeBubble::OnDefaultPressed() {
+  color_.reset();
+  grid_->SetColor(std::nullopt);
+  default_button_->SetSelected(true);
   ScheduleApply();
-}
-
-void SpaceThemeBubble::UpdateSwatches() {
-  for (SpaceColorSwatch* swatch : swatches_) {
-    swatch->SetSelected(swatch->hue() == hue_);
-  }
 }
 
 void SpaceThemeBubble::ScheduleApply() {
@@ -292,7 +248,7 @@ void SpaceThemeBubble::Apply() {
     return;
   }
 
-  SpaceTheme::From(space_.get())->SetHue(hue_);
+  SpaceTheme::From(space_.get())->SetColor(color_);
   SaveToSession();
 }
 
