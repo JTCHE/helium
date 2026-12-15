@@ -162,8 +162,11 @@ void HueSlider::OnPaint(gfx::Canvas* canvas) {
   track_flags.setShader(cc::PaintShader::MakeLinearGradient(
       points, colors.data(), positions.data(), colors.size(),
       SkTileMode::kClamp));
-  canvas->DrawRoundRect(gfx::RectF(bounds.x(), center_y - kTrackHeight / 2.f,
-                                   bounds.width(), kTrackHeight),
+  // The track ends under the edge of the thumb at either end, so that the
+  // thumb covers its ends.
+  canvas->DrawRoundRect(gfx::RectF(travel_left - kThumbDiameter / 2.f,
+                                   center_y - kTrackHeight / 2.f,
+                                   travel_width + kThumbDiameter, kTrackHeight),
                         kTrackHeight / 2.f, track_flags);
 
   const gfx::PointF thumb_center(
