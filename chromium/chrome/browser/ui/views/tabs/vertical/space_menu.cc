@@ -79,8 +79,20 @@ void SpaceMenu::ShowThemeBubble() {
   theme_bubble_widget_.reset();
   theme_bubble_ = std::make_unique<SpaceThemeBubble>(anchor_, space_.get());
   theme_bubble_widget_ = theme_bubble_->Show(base::BindOnce(
-      [](std::unique_ptr<views::Widget>* widget) { widget->reset(); },
-      base::Unretained(&theme_bubble_widget_)));
+      &SpaceMenu::OnThemeBubbleClosed, base::Unretained(this)));
+}
+
+void SpaceMenu::OnThemeBubbleClosed() {
+  // The bubble closes in the middle of an event of its own widget, as when it
+  // loses activation, so the widget and then the bubble go after that event.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](std::unique_ptr<views::Widget> widget,
+                        std::unique_ptr<SpaceThemeBubble> bubble) {
+                       widget.reset();
+                       bubble.reset();
+                     },
+                     std::move(theme_bubble_widget_), std::move(theme_bubble_)));
 }
 
 void SpaceMenu::Build() {

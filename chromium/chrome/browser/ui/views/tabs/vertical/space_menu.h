@@ -60,6 +60,7 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
 
   // Opens the color picker of the space at the anchor.
   void ShowThemeBubble();
+  void OnThemeBubbleClosed();
 
  private:
   // views::ViewObserver:

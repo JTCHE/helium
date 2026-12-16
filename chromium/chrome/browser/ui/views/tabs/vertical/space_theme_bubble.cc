@@ -30,6 +30,7 @@
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/bubble/bubble_frame_view.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
@@ -37,6 +38,7 @@
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/box_layout_view.h"
 #include "ui/views/style/typography.h"
+#include "ui/views/style/typography_provider.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/widget/widget.h"
 
@@ -44,103 +46,16 @@ namespace {
 
 // The bubble keeps the same room on every side.
 constexpr int kPadding = 16;
-// The title heads the grid, so it sits closer to it than the grid sits to the
-// button below, which is another way to pick.
+// The title heads the grid, so it sits close to it.
 constexpr int kTitleSpacing = 4;
-constexpr int kSpacing = 8;
 
 constexpr base::TimeDelta kApplyDelay = base::Milliseconds(60);
 
 }  // namespace
 
-// Picks no color. A disc crossed by a line stands for it, next to its name. A
-// ring around the disc shows that the space has no color, as a ring in the
-// grid shows its color.
-class DefaultSpaceColorButton : public views::Button {
-  METADATA_HEADER(DefaultSpaceColorButton, views::Button)
-
- public:
-  // The hover fills this much room on every side of the disc and the name,
-  // which hangs out of the column of the bubble.
-  static constexpr int kPadding = 8;
-
-  explicit DefaultSpaceColorButton(PressedCallback callback)
-      : views::Button(std::move(callback)) {
-    // Focus rings the hover, inside it, so that it stays clear of the edge of
-    // the bubble.
-    views::FocusRing::Install(this);
-    views::FocusRing* const focus_ring = views::FocusRing::Get(this);
-    focus_ring->SetOutsetFocusRingDisabled(true);
-    focus_ring->SetHaloInset(views::FocusRing::kDefaultHaloThickness / 2);
-    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
-                                                  kCornerRadius);
-    auto* const layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal,
-        gfx::Insets::TLBR(kPadding, kPadding + kDiscRoom, kPadding,
-                          kPadding)));
-    layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    const std::u16string name =
-        l10n_util::GetStringUTF16(IDS_SPACE_COLOR_DEFAULT);
-    auto* const label = AddChildView(std::make_unique<views::Label>(
-        name, views::style::CONTEXT_DIALOG_BODY_TEXT));
-    label->SetCanProcessEventsWithinSubtree(false);
-    GetViewAccessibility().SetName(name);
-  }
-
-  void SetSelected(bool selected) {
-    if (selected_ != selected) {
-      selected_ = selected;
-      SchedulePaint();
-    }
-  }
-
- private:
-  // views::Button:
-  void PaintButtonContents(gfx::Canvas* canvas) override {
-    const ui::ColorProvider* const color_provider = GetColorProvider();
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
-      flags.setColor(
-          color_provider->GetColor(ui::kColorSysStateHoverOnSubtle));
-      canvas->DrawRoundRect(GetLocalBounds(), kCornerRadius, flags);
-    }
-
-    // The disc sits where the first column of dots sits in the grid above.
-    const gfx::PointF center(
-        GetMirroredXInView(kPadding + kDiscDiameter / 2),
-        GetLocalBounds().CenterPoint().y());
-    // A gray disc, like the dots of the grid.
-    flags.setColor(color_provider->GetColor(ui::kColorSysOnSurfaceSubtle));
-    canvas->DrawCircle(center, kDiscDiameter / 2, flags);
-    if (selected_) {
-      flags.setStyle(cc::PaintFlags::kStroke_Style);
-      flags.setStrokeWidth(kRingWidth);
-      flags.setColor(color_provider->GetColor(ui::kColorSysOnSurface));
-      canvas->DrawCircle(center, kDiscDiameter / 2 + kRingGap + kRingWidth / 2,
-                         flags);
-    }
-  }
-
-  // The disc, its ring and the dots of the grid share their sizes.
-  static constexpr int kDiscDiameter = 10;
-  static constexpr float kRingGap = 2.0f;
-  static constexpr float kRingWidth = 2.0f;
-  // The room the disc takes before the name.
-  static constexpr int kDiscRoom = kDiscDiameter + 8;
-  // The corners of the hover curve around the disc, at the padding from it.
-  static constexpr int kCornerRadius = kDiscDiameter / 2 + kPadding;
-
-  bool selected_ = false;
-};
-
-BEGIN_METADATA(DefaultSpaceColorButton)
-END_METADATA
-
 SpaceThemeBubble::SpaceThemeBubble(views::View* anchor_view,
                                    BrowserWindowInterface* space)
-    : views::BubbleDialogDelegate(anchor_view, views::BubbleBorder::LEFT_TOP),
+    : views::BubbleDialogDelegate(anchor_view, views::BubbleBorder::TOP_LEFT),
       space_(space->GetWeakPtr()),
       color_(SpaceTheme::From(space)->color()),
       original_color_(color_) {
@@ -148,40 +63,18 @@ SpaceThemeBubble::SpaceThemeBubble(views::View* anchor_view,
   SetShowCloseButton(false);
   SetTitle(IDS_SPACE_COLOR_TITLE);
 
-  // The dots and the disc line up with the title. The hover of the button
-  // hangs out of that column, into the padding of the bubble. A view draws
-  // only inside its parent, so the contents hold the hang.
-  constexpr int kButtonPadding = DefaultSpaceColorButton::kPadding;
+  // The dots line up with the title. The room the handle needs around the
+  // outer dots hangs into the padding of the bubble.
   const int dot_inset = SpaceColorGrid::GetDotInset();
-  const int hang = std::max(kButtonPadding, dot_inset);
   set_title_margins(gfx::Insets::TLBR(kPadding, kPadding, 0, kPadding));
-  set_margins(
-      gfx::Insets::TLBR(kTitleSpacing, 0, kPadding - kButtonPadding, 0));
-  auto contents = std::make_unique<views::BoxLayoutView>();
-  contents->SetOrientation(views::BoxLayout::Orientation::kVertical);
-  contents->SetInsideBorderInsets(gfx::Insets::VH(0, kPadding - hang));
-  contents->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStart);
-  contents->SetBetweenChildSpacing(kSpacing);
-
-  grid_ = contents->AddChildView(std::make_unique<SpaceColorGrid>(
-      base::BindRepeating(&SpaceThemeBubble::OnColorPicked,
-                          base::Unretained(this))));
-  grid_->SetProperty(views::kMarginsKey,
-                     gfx::Insets::VH(0, hang - dot_inset));
-  grid_->GetViewAccessibility().SetName(
+  set_margins(gfx::Insets::TLBR(kTitleSpacing, kPadding - dot_inset,
+                                kPadding - dot_inset, kPadding - dot_inset));
+  auto grid = std::make_unique<SpaceColorGrid>(base::BindRepeating(
+      &SpaceThemeBubble::OnColorPicked, base::Unretained(this)));
+  grid->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_SPACE_COLOR_TITLE));
-  grid_->SetColor(color_);
-
-  default_button_ =
-      contents->AddChildView(std::make_unique<DefaultSpaceColorButton>(
-          base::BindRepeating(&SpaceThemeBubble::OnDefaultPressed,
-                              base::Unretained(this))));
-  default_button_->SetProperty(
-      views::kMarginsKey,
-      gfx::Insets::TLBR(-kButtonPadding, hang - kButtonPadding, 0, 0));
-  default_button_->SetSelected(!color_);
-
-  SetContentsView(std::move(contents));
+  grid->SetColor(color_);
+  grid_ = SetContentsView(std::move(grid));
 }
 
 SpaceThemeBubble::~SpaceThemeBubble() = default;
@@ -207,9 +100,22 @@ void SpaceThemeBubble::OnBubbleCloseRequested(
   std::move(close_callback_).Run();
 }
 
+void SpaceThemeBubble::OnWidgetInitialized() {
+  // The title matches the name in the header: its size and its gray
+  // anti-aliasing.
+  views::Label* const title = GetBubbleFrameView()->default_title();
+  if (title) {
+    title->SetSubpixelRenderingEnabled(false);
+    title->SetFontList(views::TypographyProvider::Get()
+                           .GetFont(views::style::CONTEXT_LABEL,
+                                    views::style::STYLE_PRIMARY)
+                           .DeriveWithSizeDelta(1)
+                           .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
+  }
+}
+
 void SpaceThemeBubble::WindowClosing() {
   grid_ = nullptr;
-  default_button_ = nullptr;
   // The last change reaches the window even if the bubble closes before the
   // change was due.
   if (apply_timer_.IsRunning()) {
@@ -218,21 +124,9 @@ void SpaceThemeBubble::WindowClosing() {
   }
 }
 
-void SpaceThemeBubble::OnColorPicked(const SpaceColor& color) {
+void SpaceThemeBubble::OnColorPicked(std::optional<SpaceColor> color) {
   color_ = color;
-  default_button_->SetSelected(false);
   ScheduleApply();
-}
-
-void SpaceThemeBubble::OnDefaultPressed(const ui::Event& event) {
-  color_.reset();
-  grid_->SetColor(std::nullopt);
-  default_button_->SetSelected(true);
-  ScheduleApply();
-  // Enter keeps the pick and closes, as it does in the grid.
-  if (event.IsKeyEvent() && event.AsKeyEvent()->key_code() == ui::VKEY_RETURN) {
-    GetWidget()->Close();
-  }
 }
 
 void SpaceThemeBubble::ScheduleApply() {

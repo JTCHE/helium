@@ -4,6 +4,7 @@
 
 #include "chrome/browser/ui/views/frame/space_config.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -28,6 +29,7 @@
 #include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 #include "chrome/browser/ui/spaces/space_group.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
@@ -35,6 +37,7 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+#include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 
 namespace spaces {
@@ -54,9 +57,32 @@ base::WeakPtr<BrowserWindowInterface>& SpacesWindow() {
 
 // How long the restore waits for the sessions of the profiles.
 constexpr base::TimeDelta kRestoreDelay = base::Milliseconds(500);
+// The longest the restore waits for the profiles that startup opens.
+constexpr base::TimeDelta kStartupWait = base::Seconds(10);
+base::TimeTicks g_restore_deadline;
 
 PrefService* GetLocalState() {
   return g_browser_process->local_state();
+}
+
+// Whether the spaces of `profile_name` may still arrive on their own: its
+// session is restoring, or startup opens it and it has no window yet.
+bool IsProfileStarting(const std::string& profile_name) {
+  ProfileManager* const profile_manager = g_browser_process->profile_manager();
+  Profile* const profile = profile_manager->GetProfileByPath(
+      profile_manager->user_data_dir().Append(
+          base::FilePath::FromUTF8Unsafe(profile_name)));
+  if (profile && SessionRestore::IsRestoring(profile)) {
+    return true;
+  }
+  const bool opened_at_startup = std::ranges::contains(
+      GetLocalState()->GetList(prefs::kProfilesLastActive),
+      base::Value(profile_name));
+  if (!opened_at_startup) {
+    return false;
+  }
+  return !profile ||
+         ProfileBrowserCollection::GetForProfile(profile)->IsEmpty();
 }
 
 std::string GetProfileName(BrowserWindowInterface* space) {
@@ -164,19 +190,15 @@ void RestoreSpaces(base::WeakPtr<BrowserWindowInterface> browser) {
     return;
   }
   // The sessions bring back spaces too, so the restore waits for those of
-  // every saved profile that is loaded.
+  // every saved profile, up to a limit.
   ProfileManager* const profile_manager = g_browser_process->profile_manager();
   for (const base::Value& entry :
        GetLocalState()->GetList(SpaceGroup::kSpacesPref)) {
     const std::string* const profile_name =
         entry.is_dict() ? entry.GetDict().FindString(SpaceGroup::kProfileKey)
                         : nullptr;
-    Profile* const profile =
-        profile_name ? profile_manager->GetProfileByPath(
-                           profile_manager->user_data_dir().Append(
-                               base::FilePath::FromUTF8Unsafe(*profile_name)))
-                     : nullptr;
-    if (profile && SessionRestore::IsRestoring(profile)) {
+    if (profile_name && IsProfileStarting(*profile_name) &&
+        base::TimeTicks::Now() < g_restore_deadline) {
       base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
           FROM_HERE, base::BindOnce(&RestoreSpaces, browser), kRestoreDelay);
       return;
@@ -260,6 +282,7 @@ void ScheduleRestoreSpaces(BrowserWindowInterface* space) {
     return;
   }
   g_restore_scheduled = true;
+  g_restore_deadline = base::TimeTicks::Now() + kStartupWait;
   SpacesWindow() = space->GetWeakPtr();
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE, base::BindOnce(&RestoreSpaces, space->GetWeakPtr()),

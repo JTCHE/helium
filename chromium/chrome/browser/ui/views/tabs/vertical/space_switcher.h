@@ -45,9 +45,17 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // Opens the menu to make a new space or a new tab at `button`.
   void ShowNewItemMenu(views::View* button);
 
+  // Shows the current names of the spaces in the marks and tooltips.
+  void UpdateNames();
+
+  // The width of a space button: full, or narrower when many spaces share
+  // the row.
+  int GetButtonWidth() const;
+
  private:
   // views::View:
   void VisibilityChanged(views::View* starting_from, bool is_visible) override;
+  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
 
   // views::ContextMenuController:
   void ShowContextMenuForViewImpl(
@@ -69,6 +77,9 @@ class SpaceSwitcher : public views::BoxLayoutView,
 
   // The space of each dot, in the order of the dots.
   std::vector<base::WeakPtr<BrowserWindowInterface>> spaces_;
+
+  // Zero until the row is laid out, which means full width.
+  int button_width_ = 0;
 
   // The open menu, of a space or of the new item button.
   std::unique_ptr<SpaceMenu> menu_;

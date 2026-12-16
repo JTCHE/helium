@@ -27,14 +27,16 @@ class SpaceColorGrid : public views::View, public gfx::AnimationDelegate {
   METADATA_HEADER(SpaceColorGrid, views::View)
 
  public:
-  using PickedCallback = base::RepeatingCallback<void(const SpaceColor&)>;
+  // Runs with the picked color, or with no color for the gray row.
+  using PickedCallback =
+      base::RepeatingCallback<void(std::optional<SpaceColor>)>;
 
   explicit SpaceColorGrid(PickedCallback picked_callback);
   SpaceColorGrid(const SpaceColorGrid&) = delete;
   SpaceColorGrid& operator=(const SpaceColorGrid&) = delete;
   ~SpaceColorGrid() override;
 
-  // Puts the handle on `color`, or takes it away.
+  // Puts the handle on `color`, or on the gray row for no color.
   void SetColor(std::optional<SpaceColor> color);
 
   // The space between the edge of the grid and the edge of its outer dots,

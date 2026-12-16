@@ -24,10 +24,10 @@ class LabelButton;
 class Textfield;
 }  // namespace views
 
-// The header of a space, between the pinned tabs and the other tabs: its dot
-// and its name, which is edited in place. While the pointer is over it, or the
-// name is edited, it also shows the profile of the space, a button for its
-// color and a button for its menu.
+// The header of a space, between the pinned tabs and the other tabs: its dot,
+// which opens its color picker, and its name, which is edited in place. While
+// the pointer is over it, or the name is edited, it also shows the profile of
+// the space and a button for its menu.
 class SpaceHeaderView : public views::View,
                         public views::TextfieldController,
                         public views::ContextMenuController,
@@ -53,6 +53,8 @@ class SpaceHeaderView : public views::View,
 
   // views::View:
   void OnMouseEntered(const ui::MouseEvent& event) override;
+  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
+  void VisibilityChanged(views::View* starting_from, bool is_visible) override;
   void OnMouseExited(const ui::MouseEvent& event) override;
   void OnPaint(gfx::Canvas* canvas) override;
   void OnThemeChanged() override;
@@ -66,6 +68,7 @@ class SpaceHeaderView : public views::View,
   // views::ViewObserver:
   void OnViewFocused(views::View* observed_view) override;
   void OnViewBlurred(views::View* observed_view) override;
+  void OnViewBoundsChanged(views::View* observed_view) override;
 
   // views::ContextMenuController:
   void ShowContextMenuForViewImpl(

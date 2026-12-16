@@ -17,17 +17,12 @@
 #include "ui/views/widget/widget.h"
 
 class BrowserWindowInterface;
-class DefaultSpaceColorButton;
 class SpaceColorGrid;
 
-namespace ui {
-class Event;
-}  // namespace ui
-
-// Picks the color of a space from a grid of hues and intensities, or none, so
-// that the space keeps the theme of its profile. The window takes each change
-// while the bubble is open. The caller owns both the bubble and its widget,
-// which it gets from Show(), and destroys the widget first.
+// Picks the color of a space from a grid of hues and intensities, or none on
+// its gray row, so that the space keeps the theme of its profile. The window
+// takes each change while the bubble is open. The caller owns both the bubble
+// and its widget, which it gets from Show(), and destroys the widget first.
 class SpaceThemeBubble : public views::BubbleDialogDelegate {
  public:
   SpaceThemeBubble(views::View* anchor_view, BrowserWindowInterface* space);
@@ -40,14 +35,14 @@ class SpaceThemeBubble : public views::BubbleDialogDelegate {
 
  private:
   // views::WidgetDelegate:
+  void OnWidgetInitialized() override;
   void WindowClosing() override;
 
   // Escape puts back the color the space had when the bubble opened; any
   // other way of closing keeps the new color.
   void OnBubbleCloseRequested(views::Widget::ClosedReason reason);
 
-  void OnColorPicked(const SpaceColor& color);
-  void OnDefaultPressed(const ui::Event& event);
+  void OnColorPicked(std::optional<SpaceColor> color);
 
   // Every change re-themes the whole window, so changes made while dragging
   // reach the window at most once a frame or so.
@@ -68,7 +63,6 @@ class SpaceThemeBubble : public views::BubbleDialogDelegate {
 
   // Null once the widget closes.
   raw_ptr<SpaceColorGrid> grid_ = nullptr;
-  raw_ptr<DefaultSpaceColorButton> default_button_ = nullptr;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_THEME_BUBBLE_H_

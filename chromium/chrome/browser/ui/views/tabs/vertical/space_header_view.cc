@@ -4,6 +4,7 @@
 
 #include "chrome/browser/ui/views/tabs/vertical/space_header_view.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +26,7 @@
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_switcher.h"
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/vector_icons/vector_icons.h"
@@ -32,19 +34,25 @@
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/color/color_provider.h"
+#include "ui/color/color_id.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/range/range.h"
+#include "ui/gfx/text_elider.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/border.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/image_button_factory.h"
 #include "ui/views/controls/button/label_button.h"
+#include "ui/views/controls/focus_ring.h"
+#include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/style/typography.h"
 #include "ui/views/style/typography_provider.h"
 #include "ui/views/vector_icons.h"
+#include "ui/views/view_class_properties.h"
 #include "ui/views/view_utils.h"
 
 namespace {
@@ -54,22 +62,37 @@ namespace {
 constexpr int kIconSize = 16;
 constexpr int kDotDiameter = 8;
 constexpr int kButtonIconSize = 14;
+constexpr int kHoveredDotDiameter = 10;
 constexpr int kSpacing = 4;
-// The icon of a tab starts this far into the tab.
-constexpr int kTabIconInset = 8;
+// The dot is centered on the icons of the tabs, which start this far into a
+// tab.
+constexpr int kTabIconInset = 7;
+// The name starts on the titles of the tabs.
+constexpr int kNameInset = 3;
+// The fill of the hovered header stays clear of the tabs above and below.
+constexpr int kFillInset = 2;
+// The header sits closer to its tabs below than to the toolbar above.
+constexpr int kTopGap = 6;
+// The profile gives way to the name when the header is narrow.
+constexpr int kProfileMaxWidthDivisor = 3;
 
 // A dot in the color of the space, which is neutral for a space without one.
-class SpaceDot : public views::View {
-  METADATA_HEADER(SpaceDot, views::View)
+// Pressing it opens the color picker.
+class SpaceDot : public views::Button {
+  METADATA_HEADER(SpaceDot, views::Button)
 
  public:
-  explicit SpaceDot(BrowserWindowInterface* space)
-      : space_(space->GetWeakPtr()) {
+  SpaceDot(BrowserWindowInterface* space, PressedCallback callback)
+      : views::Button(std::move(callback)), space_(space->GetWeakPtr()) {
     SetPreferredSize(gfx::Size(kIconSize, kIconSize));
-    SetCanProcessEventsWithinSubtree(false);
+    SetTooltipText(l10n_util::GetStringUTF16(IDS_CHANGE_SPACE_COLOR));
+    GetViewAccessibility().SetName(
+        l10n_util::GetStringUTF16(IDS_CHANGE_SPACE_COLOR));
+    views::FocusRing::Install(this);
+    views::InstallCircleHighlightPathGenerator(this);
   }
 
-  void OnPaint(gfx::Canvas* canvas) override {
+  void PaintButtonContents(gfx::Canvas* canvas) override {
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     const std::optional<SpaceColor> color =
@@ -77,8 +100,12 @@ class SpaceDot : public views::View {
     flags.setColor(color ? SpaceTheme::GetSeedColor(*color)
                          : GetColorProvider()->GetColor(
                                kColorTabForegroundInactiveFrameActive));
-    canvas->DrawCircle(gfx::PointF(GetLocalBounds().CenterPoint()),
-                       kDotDiameter / 2.0f, flags);
+    // The dot grows under the pointer, to show that it is a button.
+    const bool hovered =
+        GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+    canvas->DrawCircle(
+        gfx::PointF(GetLocalBounds().CenterPoint()),
+        (hovered ? kHoveredDotDiameter : kDotDiameter) / 2.0f, flags);
   }
 
  private:
@@ -88,10 +115,25 @@ class SpaceDot : public views::View {
 BEGIN_METADATA(SpaceDot)
 END_METADATA
 
+// The name field draws on the sidebar, which is not opaque, so its text gets
+// the grey anti-aliasing of the tab titles.
+class SpaceNameField : public views::Textfield {
+  METADATA_HEADER(SpaceNameField, views::Textfield)
+
+ public:
+  SpaceNameField() {
+    SetBackgroundEnabled(false);
+    GetRenderText()->set_subpixel_rendering_suppressed(true);
+  }
+};
+
+BEGIN_METADATA(SpaceNameField)
+END_METADATA
+
 // The header shown by `space`, if its tab strip is shown.
 // The header of `space`, if it is drawn or `drawn_only` is false.
-SpaceHeaderView* FindHeader(BrowserWindowInterface* space,
-                            bool drawn_only = true) {
+template <typename ViewClass>
+ViewClass* FindView(BrowserWindowInterface* space, bool drawn_only) {
   BrowserView* const browser_view =
       BrowserView::GetBrowserViewForBrowser(space);
   if (!browser_view) {
@@ -101,14 +143,19 @@ SpaceHeaderView* FindHeader(BrowserWindowInterface* space,
   while (!views.empty()) {
     views::View* const view = views.back();
     views.pop_back();
-    if (auto* const header = views::AsViewClass<SpaceHeaderView>(view)) {
-      return !drawn_only || header->IsDrawn() ? header : nullptr;
+    if (auto* const found = views::AsViewClass<ViewClass>(view)) {
+      return !drawn_only || found->IsDrawn() ? found : nullptr;
     }
     for (views::View* child : view->children()) {
       views.push_back(child);
     }
   }
   return nullptr;
+}
+
+SpaceHeaderView* FindHeader(BrowserWindowInterface* space,
+                            bool drawn_only = true) {
+  return FindView<SpaceHeaderView>(space, drawn_only);
 }
 
 std::unique_ptr<views::ImageButton> MakeIconButton(
@@ -133,26 +180,30 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
       GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
   auto* const layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal,
-      gfx::Insets::TLBR(0, padding + kTabIconInset, 0, padding + kSpacing),
+      gfx::Insets::TLBR(kTopGap, padding + kTabIconInset, 0,
+                        padding + kSpacing),
       kSpacing));
   layout->set_cross_axis_alignment(
       views::BoxLayout::CrossAxisAlignment::kCenter);
   SetNotifyEnterExitOnChild(true);
   set_context_menu_controller(this);
 
-  AddChildView(std::make_unique<SpaceDot>(space));
+  color_button_ = AddChildView(std::make_unique<SpaceDot>(
+      space, base::BindRepeating(&SpaceHeaderView::OnColorPressed,
+                                 base::Unretained(this))));
 
-  name_ = AddChildView(std::make_unique<views::Textfield>());
+  name_ = AddChildView(std::make_unique<SpaceNameField>());
   name_->set_controller(this);
   name_->AddObserver(this);
   name_->SetBorder(nullptr);
-  name_->SetBackgroundEnabled(false);
   name_->SetFontList(views::TypographyProvider::Get()
                          .GetFont(views::style::CONTEXT_LABEL,
                                   views::style::STYLE_PRIMARY)
+                         .DeriveWithSizeDelta(1)
                          .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
   name_->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_SPACE_NAME));
+  name_->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, kNameInset, 0, 0));
   layout->SetFlexForView(name_, 1);
 
   profile_button_ = AddChildView(std::make_unique<views::LabelButton>(
@@ -160,21 +211,20 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
                           base::Unretained(this))));
   profile_button_->SetTooltipText(l10n_util::GetStringUTF16(IDS_SPACE_PROFILE));
   profile_button_->SetLabelStyle(views::style::STYLE_SECONDARY);
+  // Neutral, so it does not read as a link in a space with a color.
+  profile_button_->SetEnabledTextColors(ui::kColorSysOnSurfaceSubtle);
   // The sidebar paints to a layer that is not opaque.
   profile_button_->SetTextSubpixelRenderingEnabled(false);
   profile_button_->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(2, 6)));
 
-  color_button_ = AddChildView(MakeIconButton(
-      base::BindRepeating(&SpaceHeaderView::OnColorPressed,
-                          base::Unretained(this)),
-      vector_icons::kEditIcon, IDS_CHANGE_SPACE_COLOR));
   menu_button_ = AddChildView(MakeIconButton(
       base::BindRepeating(&SpaceHeaderView::OnMenuPressed,
                           base::Unretained(this)),
       views::kMoreHorizIcon, IDS_SPACE_OPTIONS));
 
-  color_menu_ = std::make_unique<SpaceMenu>(space, color_button_,
-                                            SpaceMenu::Kind::kSpace);
+  // The color picker opens below the header, so the header shows the color.
+  color_menu_ =
+      std::make_unique<SpaceMenu>(space, this, SpaceMenu::Kind::kSpace);
   menu_ = std::make_unique<SpaceMenu>(space, menu_button_,
                                       SpaceMenu::Kind::kSpace);
   profile_menu_ = std::make_unique<SpaceMenu>(space, profile_button_,
@@ -215,6 +265,11 @@ void SpaceHeaderView::UpdateName(BrowserWindowInterface* space) {
           FindHeader(space, /*drawn_only=*/false)) {
     header->Update();
   }
+  // The space bar marks each space with the first letters of its name.
+  if (SpaceSwitcher* const switcher =
+          FindView<SpaceSwitcher>(space, /*drawn_only=*/false)) {
+    switcher->UpdateNames();
+  }
 }
 
 // static
@@ -233,13 +288,27 @@ void SpaceHeaderView::OnMouseEntered(const ui::MouseEvent& event) {
   UpdateButtonsVisibility();
 }
 
+void SpaceHeaderView::VisibilityChanged(views::View* starting_from,
+                                        bool is_visible) {
+  // Spaces of other profiles may have opened or closed while it was hidden.
+  if (is_visible) {
+    Update();
+  }
+}
+
+void SpaceHeaderView::OnBoundsChanged(const gfx::Rect& previous_bounds) {
+  profile_button_->SetMaxSize(
+      gfx::Size(width() / kProfileMaxWidthDivisor, 0));
+}
+
 void SpaceHeaderView::OnMouseExited(const ui::MouseEvent& event) {
   UpdateButtonsVisibility();
 }
 
 void SpaceHeaderView::OnPaint(gfx::Canvas* canvas) {
   views::View::OnPaint(canvas);
-  if (!IsMouseHovered() && !name_->HasFocus()) {
+  // While the name is edited, its selection and caret show the edit mode.
+  if (!IsMouseHovered() || name_->HasFocus()) {
     return;
   }
   const int padding =
@@ -249,7 +318,8 @@ void SpaceHeaderView::OnPaint(gfx::Canvas* canvas) {
   flags.setColor(GetColorProvider()->GetColor(
       kColorTabBackgroundInactiveHoverFrameActive));
   gfx::Rect bounds = GetLocalBounds();
-  bounds.Inset(gfx::Insets::VH(0, padding));
+  bounds.Inset(gfx::Insets::TLBR(kFillInset + kTopGap, padding, kFillInset,
+                                 padding));
   canvas->DrawRoundRect(
       bounds, GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius),
       flags);
@@ -288,8 +358,17 @@ void SpaceHeaderView::OnAfterUserAction(views::Textfield* sender) {
 void SpaceHeaderView::OnViewFocused(views::View* observed_view) {
   // A name that gets focus is replaced as a whole when typed over, also when
   // the window gives the focus back after a menu.
+  // The name is edited whole, not as it shows elided.
+  name_->SetText(spaces::GetSpaceName(space_));
   name_->SelectAll(/*reversed=*/false);
   UpdateButtonsVisibility();
+}
+
+void SpaceHeaderView::OnViewBoundsChanged(views::View* observed_view) {
+  // The elided name fits the new width.
+  if (!name_->HasFocus()) {
+    Update();
+  }
 }
 
 void SpaceHeaderView::OnViewBlurred(views::View* observed_view) {
@@ -313,21 +392,32 @@ void SpaceHeaderView::ShowContextMenuForViewImpl(
 
 void SpaceHeaderView::Update() {
   if (!name_->HasFocus()) {
-    name_->SetText(spaces::GetSpaceName(space_));
+    // A long name shows its start, elided, as tab titles do.
+    const std::u16string name = spaces::GetSpaceName(space_);
+    const int width = name_->GetContentsBounds().width();
+    name_->SetText(width > 0 ? gfx::ElideText(name, name_->GetFontList(),
+                                              width, gfx::ELIDE_TAIL)
+                             : name);
+    name_->SetSelectedRange(gfx::Range(0));
   }
   ProfileAttributesEntry* const entry =
       g_browser_process->profile_manager()
           ->GetProfileAttributesStorage()
           .GetProfileAttributesWithPath(space_->GetProfile()->GetPath());
   profile_button_->SetText(entry ? entry->GetName() : std::u16string());
+  // The profile tells spaces apart only when they do not all share it.
+  const std::vector<BrowserWindowInterface*> spaces =
+      spaces::GetSpaces(space_);
+  profile_button_->SetVisible(std::ranges::any_of(
+      spaces, [this](BrowserWindowInterface* other) {
+        return other->GetProfile() != space_->GetProfile();
+      }));
   SchedulePaint();
 }
 
 void SpaceHeaderView::UpdateButtonsVisibility() {
-  const bool visible = IsMouseHovered() || name_->HasFocus();
-  profile_button_->SetVisible(visible);
-  color_button_->SetVisible(visible);
-  menu_button_->SetVisible(visible);
+  // The menu button is always shown, so the row ends on the column of the
+  // close buttons of the tabs. Only the hover fill changes.
   SchedulePaint();
 }
 

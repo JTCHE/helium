@@ -9,9 +9,12 @@
 #include <string>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/functional/bind.h"
+#include "base/i18n/case_conversion.h"
 #include "base/i18n/rtl.h"
 #include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
@@ -29,11 +32,15 @@
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/font_list.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/menu/menu_types.h"
+#include "ui/views/style/typography.h"
+#include "ui/views/style/typography_provider.h"
+#include "ui/views/view_utils.h"
 
 namespace {
 
@@ -44,8 +51,45 @@ void ShowSpace(base::WeakPtr<BrowserWindowInterface> space) {
   }
 }
 
-// A dot in the color of a space, which is neutral for a space without one.
-// Dragging the dot along the others moves the space.
+// The narrowest a space button gets when many spaces share the row. Its mark
+// still fits.
+constexpr int kMinimumButtonWidth = 18;
+// The opacity of the mark of a space with a color that is not shown.
+constexpr SkAlpha kHiddenColorAlpha = 0x99;
+
+// The first letter of `name`. When another of `other_names` starts with the
+// same letter, the letter where the two first differ follows, so "Research"
+// and "Renders" show "Rs" and "Rn".
+std::u16string GetLetterMark(const std::u16string& name,
+                             const std::vector<std::u16string>& other_names) {
+  if (name.empty()) {
+    return name;
+  }
+  const std::u16string lower_name = base::i18n::ToLower(name);
+  size_t second = 0;
+  for (const std::u16string& other : other_names) {
+    const std::u16string lower_other = base::i18n::ToLower(other);
+    if (lower_other == lower_name || lower_other.empty() ||
+        lower_other[0] != lower_name[0]) {
+      continue;
+    }
+    size_t differ = 1;
+    while (differ < lower_name.size() && differ < lower_other.size() &&
+           lower_name[differ] == lower_other[differ]) {
+      ++differ;
+    }
+    second = std::max(second, differ);
+  }
+  std::u16string mark = base::i18n::ToUpper(name.substr(0, 1));
+  if (second > 0 && second < name.size() && name[second] != u' ') {
+    mark += lower_name[second];
+  }
+  return mark;
+}
+
+// The mark of a space in the bar: the first letters of its name, in the color
+// of the space. Dragging
+// the mark along the others moves the space.
 class SpaceButton : public views::Button {
   METADATA_HEADER(SpaceButton, views::Button)
 
@@ -60,9 +104,21 @@ class SpaceButton : public views::Button {
     views::FocusRing::Install(this);
     views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
                                                   GetCornerRadius());
-    const std::u16string name = spaces::GetSpaceName(space);
+    UpdateName();
+    // The dot and the chip take the new color of the space.
+    theme_subscription_ = SpaceTheme::From(space)->RegisterChangedCallback(
+        base::BindRepeating(&views::View::SchedulePaint,
+                            base::Unretained(this)));
+  }
+
+  void UpdateName() {
+    if (!space_) {
+      return;
+    }
+    const std::u16string name = spaces::GetSpaceName(space_.get());
     SetTooltipText(name);
     GetViewAccessibility().SetName(name);
+    SchedulePaint();
   }
 
  private:
@@ -75,7 +131,7 @@ class SpaceButton : public views::Button {
       const views::SizeBounds& available_size) const override {
     const int size =
         GetLayoutConstant(LayoutConstant::kVerticalTabStripCollapseButtonSize);
-    return gfx::Size(size, size);
+    return gfx::Size(switcher_->GetButtonWidth(), size);
   }
 
   bool OnMousePressed(const ui::MouseEvent& event) override {
@@ -122,25 +178,58 @@ class SpaceButton : public views::Button {
       flags.setColor(color_provider->GetColor(
           selected_ ? kColorTabBackgroundActiveFrameActive
                     : kColorTabBackgroundInactiveHoverFrameActive));
-      canvas->DrawRoundRect(GetLocalBounds(), GetCornerRadius(), flags);
+      // A square chip, also when many spaces make the button narrow.
+      gfx::Rect chip = GetLocalBounds();
+      const int side = std::min(chip.width(), chip.height());
+      chip.ClampToCenteredSize(gfx::Size(side, side));
+      canvas->DrawRoundRect(chip, GetCornerRadius(), flags);
     }
 
+    if (!space_) {
+      return;
+    }
     const std::optional<SpaceColor> color =
-        space_ ? SpaceTheme::From(space_.get())->color() : std::nullopt;
-    flags.setColor(color ? SpaceTheme::GetSeedColor(*color)
-                         : color_provider->GetColor(
-                               kColorTabForegroundInactiveFrameActive));
-    canvas->DrawCircle(gfx::PointF(GetLocalBounds().CenterPoint()),
-                       kDotDiameter / 2.0f, flags);
+        SpaceTheme::From(space_.get())->color();
+    SkColor text_color =
+        color ? SpaceTheme::GetSeedColor(*color)
+              : color_provider->GetColor(
+                    selected_ ? kColorTabForegroundActiveFrameActive
+                              : kColorTabForegroundInactiveFrameActive);
+    // The color of a space that is not shown stays quieter than the shown
+    // space.
+    if (color && !selected_) {
+      text_color = SkColorSetA(text_color, kHiddenColorAlpha);
+    }
+    canvas->DrawStringRectWithFlags(
+        GetMark(), GetMarkFont(), text_color, GetLocalBounds(),
+        gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
   }
 
-  static constexpr int kDotDiameter = 8;
+  std::u16string GetMark() const {
+    const std::u16string name = spaces::GetSpaceName(space_.get());
+    std::vector<std::u16string> other_names;
+    for (BrowserWindowInterface* other : spaces::GetSpaces(space_.get())) {
+      if (other != space_.get()) {
+        other_names.push_back(spaces::GetSpaceName(other));
+      }
+    }
+    return GetLetterMark(name, other_names);
+  }
+
+  static const gfx::FontList& GetMarkFont() {
+    static const base::NoDestructor<gfx::FontList> font(
+        views::TypographyProvider::Get()
+            .GetFont(views::style::CONTEXT_LABEL, views::style::STYLE_PRIMARY)
+            .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
+    return *font;
+  }
 
   const raw_ptr<SpaceSwitcher> switcher_;
   const base::WeakPtr<BrowserWindowInterface> space_;
   const bool selected_;
   gfx::Point press_point_;
   bool dragging_ = false;
+  base::CallbackListSubscription theme_subscription_;
 };
 
 BEGIN_METADATA(SpaceButton)
@@ -201,13 +290,61 @@ void SpaceSwitcher::VisibilityChanged(views::View* starting_from,
   }
 }
 
+void SpaceSwitcher::UpdateNames() {
+  for (views::View* child : children()) {
+    if (auto* const button = views::AsViewClass<SpaceButton>(child)) {
+      button->UpdateName();
+    }
+  }
+}
+
+int SpaceSwitcher::GetButtonWidth() const {
+  const int full_width =
+      GetLayoutConstant(LayoutConstant::kVerticalTabStripCollapseButtonSize);
+  return button_width_ > 0 ? button_width_ : full_width;
+}
+
+void SpaceSwitcher::OnBoundsChanged(const gfx::Rect& previous_bounds) {
+  // ponytail: below the minimum width the row is cut off; scroll it if people
+  // keep more than about ten spaces.
+  const int full_width =
+      GetLayoutConstant(LayoutConstant::kVerticalTabStripCollapseButtonSize);
+  int width_for_spaces = width();
+  if (!children().empty()) {
+    width_for_spaces -= children().back()->GetPreferredSize().width();
+  }
+  width_for_spaces -=
+      GetBetweenChildSpacing() * static_cast<int>(children().size());
+  int button_width = full_width;
+  if (GetOrientation() == views::BoxLayout::Orientation::kHorizontal &&
+      !spaces_.empty()) {
+    button_width = std::clamp(
+        width_for_spaces / static_cast<int>(spaces_.size()),
+        kMinimumButtonWidth, full_width);
+  }
+  if (button_width == button_width_) {
+    return;
+  }
+  button_width_ = button_width;
+  for (size_t i = 0; i < spaces_.size(); ++i) {
+    children()[i]->InvalidateLayout();
+  }
+  InvalidateLayout();
+}
+
 void SpaceSwitcher::UpdateButtons() {
   // The menu is anchored to a button that goes.
   menu_.reset();
   RemoveAllChildViews();
   spaces_.clear();
 
-  for (BrowserWindowInterface* space : spaces::GetSpaces(browser_)) {
+  // A single space has nothing to switch to; its header names it.
+  const std::vector<BrowserWindowInterface*> spaces =
+      spaces::GetSpaces(browser_);
+  for (BrowserWindowInterface* space : spaces) {
+    if (spaces.size() < 2) {
+      break;
+    }
     auto button =
         std::make_unique<SpaceButton>(this, space, space == browser_.get());
     button->set_context_menu_controller(this);

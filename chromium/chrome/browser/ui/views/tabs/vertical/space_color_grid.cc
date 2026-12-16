@@ -28,7 +28,12 @@
 namespace {
 
 constexpr int kColumns = 25;
-constexpr int kRows = 9;
+// The rows of color go from vivid to muted. The last row is gray: it gives
+// the space no color.
+constexpr int kColorRows = 9;
+constexpr int kRows = kColorRows + 1;
+// The intensity that stands for no color, on the gray row.
+constexpr float kNeutralIntensity = -1.0f;
 constexpr int kDotSpacing = 10;
 constexpr float kDotDiameter = 4.0f;
 // The handle covers the dots next to it, and may sit on the outer dots, so the
@@ -45,18 +50,31 @@ constexpr float kHueSpan = 360.0f * (kColumns - 1) / kColumns;
 
 // An arrow key moves the handle by one dot.
 constexpr float kHueStep = kHueSpan / (kColumns - 1);
-constexpr float kIntensityStep = 1.0f / (kRows - 1);
+constexpr float kIntensityStep = 1.0f / (kColorRows - 1);
 
 constexpr base::TimeDelta kHandleSlideDuration = base::Milliseconds(140);
 
-// The color at `across` and `down`, each from 0 to 1 over the track.
-SpaceColor GetColorAtFraction(float across, float down) {
-  return SpaceColor{kFirstHue + across * kHueSpan, 1.0f - down};
+bool IsNeutral(const SpaceColor& color) {
+  return color.intensity < 0;
 }
 
+// The color at `across` and `down`, each from 0 to 1 over the track. The
+// lower half of the step to the gray row picks no color.
+SpaceColor GetColorAtFraction(float across, float down) {
+  const float hue = kFirstHue + across * kHueSpan;
+  const float row = down * (kRows - 1);
+  if (row > kColorRows - 0.5f) {
+    return SpaceColor{hue, kNeutralIntensity};
+  }
+  return SpaceColor{hue,
+                    std::clamp(1.0f - row / (kColorRows - 1), 0.0f, 1.0f)};
+}
+
+// The colors of the rows of color; the gray row takes its color from the
+// theme when it is drawn.
 std::vector<SkColor> GetDotColors() {
   std::vector<SkColor> colors;
-  for (int row = 0; row < kRows; ++row) {
+  for (int row = 0; row < kColorRows; ++row) {
     for (int column = 0; column < kColumns; ++column) {
       colors.push_back(SpaceTheme::GetSeedColor(
           GetColorAtFraction(static_cast<float>(column) / (kColumns - 1),
@@ -64,6 +82,14 @@ std::vector<SkColor> GetDotColors() {
     }
   }
   return colors;
+}
+
+// The color the dots and the handle show for `color`.
+SkColor GetShownColor(const SpaceColor& color,
+                      const ui::ColorProvider* color_provider) {
+  return IsNeutral(color)
+             ? color_provider->GetColor(ui::kColorSysOnSurfaceSubtle)
+             : SpaceTheme::GetSeedColor(color);
 }
 
 }  // namespace
@@ -86,12 +112,9 @@ SpaceColorGrid::SpaceColorGrid(PickedCallback picked_callback)
 SpaceColorGrid::~SpaceColorGrid() = default;
 
 void SpaceColorGrid::SetColor(std::optional<SpaceColor> color) {
-  if (!color) {
-    color_.reset();
-    SchedulePaint();
-    return;
-  }
-  Pick(*color, /*slide=*/false, /*notify=*/false);
+  // No color sits in the middle of the gray row.
+  Pick(color.value_or(GetColorAtFraction(0.5f, 1.0f)), /*slide=*/false,
+       /*notify=*/false);
 }
 
 // static
@@ -112,10 +135,13 @@ void SpaceColorGrid::OnPaint(gfx::Canvas* canvas) {
   const gfx::RectF track = GetTrack();
   cc::PaintFlags flags;
   flags.setAntiAlias(true);
+  const SkColor gray =
+      GetColorProvider()->GetColor(ui::kColorSysOnSurfaceSubtle);
   for (int row = 0; row < kRows; ++row) {
     for (int column = 0; column < kColumns; ++column) {
       const float across = column * kDotSpacing;
-      flags.setColor(dot_colors_[row * kColumns + column]);
+      flags.setColor(row < kColorRows ? dot_colors_[row * kColumns + column]
+                                      : gray);
       canvas->DrawCircle(
           gfx::PointF(base::i18n::IsRTL() ? track.right() - across
                                           : track.x() + across,
@@ -124,7 +150,7 @@ void SpaceColorGrid::OnPaint(gfx::Canvas* canvas) {
     }
   }
 
-  // With focus and no pick, a hollow handle shows where the arrow keys start.
+  // Before the first pick, a hollow handle shows where the arrow keys start.
   if (!color_) {
     if (HasFocus()) {
       flags.setStyle(cc::PaintFlags::kStroke_Style);
@@ -137,7 +163,7 @@ void SpaceColorGrid::OnPaint(gfx::Canvas* canvas) {
     return;
   }
   const gfx::PointF center = GetHandleCenter();
-  flags.setColor(SpaceTheme::GetSeedColor(*color_));
+  flags.setColor(GetShownColor(*color_, GetColorProvider()));
   canvas->DrawCircle(center, kHandleDiameter / 2, flags);
   flags.setStyle(cc::PaintFlags::kStroke_Style);
   flags.setStrokeWidth(kHandleBorderWidth);
@@ -196,10 +222,18 @@ bool SpaceColorGrid::OnKeyPressed(const ui::KeyEvent& event) {
   }
   // Without a pick, the keys move from the middle of the grid.
   const SpaceColor from = color_.value_or(GetColorAtFraction(0.5f, 0.5f));
-  Pick(SpaceColor{from.hue + hue_steps * kHueStep,
-                  std::clamp(from.intensity + intensity_steps * kIntensityStep,
-                             0.0f, 1.0f)},
-       /*slide=*/true, /*notify=*/true);
+  SpaceColor to{from.hue + hue_steps * kHueStep, from.intensity};
+  if (IsNeutral(from)) {
+    // Up from the gray row reaches the most muted color.
+    to.intensity = intensity_steps > 0 ? 0.0f : kNeutralIntensity;
+  } else if (intensity_steps < 0 && from.intensity <= 0.0f) {
+    // Down from the most muted color reaches the gray row.
+    to.intensity = kNeutralIntensity;
+  } else {
+    to.intensity = std::clamp(from.intensity + intensity_steps * kIntensityStep,
+                              0.0f, 1.0f);
+  }
+  Pick(to, /*slide=*/true, /*notify=*/true);
   return true;
 }
 
@@ -237,9 +271,12 @@ gfx::PointF SpaceColorGrid::GetPointOfColor(const SpaceColor& color) {
   if (base::i18n::IsRTL()) {
     across = 1.0f - across;
   }
-  const float down = 1.0f - std::clamp(color.intensity, 0.0f, 1.0f);
+  const float row =
+      IsNeutral(color)
+          ? kRows - 1
+          : (1.0f - std::clamp(color.intensity, 0.0f, 1.0f)) * (kColorRows - 1);
   return gfx::PointF(track.x() + across * track.width(),
-                     track.y() + down * track.height());
+                     track.y() + row / (kRows - 1) * track.height());
 }
 
 void SpaceColorGrid::Pick(const SpaceColor& color, bool slide, bool notify) {
@@ -254,7 +291,8 @@ void SpaceColorGrid::Pick(const SpaceColor& color, bool slide, bool notify) {
   }
   SchedulePaint();
   if (notify) {
-    picked_callback_.Run(color);
+    picked_callback_.Run(IsNeutral(color) ? std::nullopt
+                                          : std::optional<SpaceColor>(color));
   }
 }
 
