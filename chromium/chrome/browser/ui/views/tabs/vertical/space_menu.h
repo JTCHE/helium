@@ -45,7 +45,7 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
     kSidebar,
     // A new space and a new tab, for the new item button.
     kNewItem,
-    // The spaces from `first_hidden_space`, which do not fit in the bar.
+    // The spaces given to `set_hidden_spaces`, which do not fit in the bar.
     kHiddenSpaces,
   };
 
@@ -58,7 +58,10 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
            views::MenuAnchorPosition anchor_position,
            ui::mojom::MenuSourceType source_type);
 
-  void set_first_hidden_space(size_t index) { first_hidden_space_ = index; }
+  // The indexes of the spaces, in the window's order, that the bar hides.
+  void set_hidden_spaces(std::vector<size_t> indexes) {
+    hidden_spaces_ = std::move(indexes);
+  }
 
   // Opens the color picker or the icon picker of the space at the anchor.
   void ShowThemeBubble();
@@ -93,7 +96,7 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
   ui::SimpleMenuModel profile_menu_model_{this};
   // The profiles the space can take, in the order of the profile menu.
   std::vector<base::FilePath> profile_paths_;
-  size_t first_hidden_space_ = 0;
+  std::vector<size_t> hidden_spaces_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
 
   // The widget goes before the bubble, which is its delegate.

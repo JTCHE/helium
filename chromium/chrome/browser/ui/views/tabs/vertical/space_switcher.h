@@ -35,8 +35,10 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // The corner radius of a window: 8 on Windows 11.
   // ponytail: one value per platform; read it from the system if it varies.
   static constexpr int kWindowCornerRadius = BUILDFLAG(IS_MAC) ? 10 : 8;
-  // The gap from the bar to the side and the bottom of the window.
+  // The gap from the bar to the bottom of the window.
   static constexpr int kBarInset = 4;
+  // The size of a button of the bar, at full width.
+  static int GetButtonSize();
 
   explicit SpaceSwitcher(BrowserWindowInterface* browser);
   SpaceSwitcher(const SpaceSwitcher&) = delete;
@@ -90,8 +92,8 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // The buttons after the space buttons.
   raw_ptr<views::View> overflow_button_ = nullptr;
   raw_ptr<views::View> new_space_button_ = nullptr;
-  // The index of the first space that does not fit in the row.
-  size_t first_hidden_space_ = 0;
+  // The indexes of the spaces that do not fit in the row.
+  std::vector<size_t> hidden_spaces_;
 
   // The open menu, of a space or of the new item button.
   std::unique_ptr<SpaceMenu> menu_;

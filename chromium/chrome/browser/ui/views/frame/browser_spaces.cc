@@ -92,7 +92,7 @@ void OpenSpace(base::WeakPtr<BrowserWindowInterface> browser,
       FROM_HERE, base::BindOnce(
                      [](base::WeakPtr<BrowserWindowInterface> space) {
                        if (space) {
-                         SpaceHeaderView::StartRenaming(space.get());
+                         SpaceHeaderView::StartNaming(space.get());
                        }
                      },
                      space->GetWeakPtr()));

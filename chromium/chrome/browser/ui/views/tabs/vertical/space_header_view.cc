@@ -60,15 +60,16 @@ namespace {
 // The icon takes the room of a favicon, so it lines up with the icons of the
 // tabs below it.
 constexpr int kIconSize = 16;
-constexpr int kButtonIconSize = 14;
+constexpr int kButtonIconSize = 16;
 constexpr int kSpacing = 4;
 // The icon, or the name without one, starts on the icons of the tabs, which
 // start this far into a tab.
 constexpr int kTabIconInset = 7;
 // The name starts on the titles of the tabs.
-constexpr int kNameInset = 3;
-// The fill of the hovered header stays clear of the tabs above and below.
-constexpr int kFillInset = 2;
+constexpr int kNameInset = 4;
+// The ink of a 16 dip glyph starts this far into it. Without an icon, the
+// name starts on that ink, as the "+" of the new tab row does.
+constexpr int kGlyphInkInset = 3;
 // The header sits closer to its tabs below than to the toolbar above.
 constexpr int kTopGap = 6;
 
@@ -245,6 +246,13 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
       base::BindRepeating(&SpaceHeaderView::OnMenuPressed,
                           base::Unretained(this)),
       views::kMoreHorizIcon, IDS_SPACE_OPTIONS));
+  // "..." is centered on the close buttons of the tabs, which sit this far in
+  // from the right edge of a tab.
+  constexpr int kTabCloseCenterInset = 15;
+  layout->set_inside_border_insets(gfx::Insets::TLBR(
+      kTopGap, padding + kTabIconInset, 0,
+      padding + kTabCloseCenterInset -
+          menu_button_->GetPreferredSize().width() / 2));
 
   // The pickers open below the header, so the header shows what they pick.
   picker_menu_ =
@@ -264,6 +272,15 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
 SpaceHeaderView::~SpaceHeaderView() {
   SetWatchingClicks(false);
   name_->RemoveObserver(this);
+}
+
+// static
+bool SpaceHeaderView::StartNaming(BrowserWindowInterface* space) {
+  if (!StartRenaming(space)) {
+    return false;
+  }
+  FindHeader(space)->pick_icon_after_naming_ = true;
+  return true;
 }
 
 // static
@@ -363,8 +380,9 @@ void SpaceHeaderView::OnPressInWindow(const gfx::Point& point_in_screen) {
 
 void SpaceHeaderView::OnPaint(gfx::Canvas* canvas) {
   views::View::OnPaint(canvas);
-  // While the name is edited, its selection and caret show the edit mode.
-  if (!hovered_ || name_->HasFocus()) {
+  // The row fill shows under the pointer and while the name is edited, so
+  // the edit mode shows where the field ends.
+  if (!hovered_ && !name_->HasFocus()) {
     return;
   }
   const int padding =
@@ -374,11 +392,20 @@ void SpaceHeaderView::OnPaint(gfx::Canvas* canvas) {
   flags.setColor(GetColorProvider()->GetColor(
       kColorTabBackgroundInactiveHoverFrameActive));
   gfx::Rect bounds = GetLocalBounds();
-  bounds.Inset(gfx::Insets::TLBR(kFillInset + kTopGap, padding, kFillInset,
-                                 padding));
+  bounds.Inset(gfx::Insets::TLBR(kTopGap, padding, 0, padding));
   canvas->DrawRoundRect(
       bounds, GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius),
       flags);
+}
+
+gfx::Size SpaceHeaderView::CalculatePreferredSize(
+    const views::SizeBounds& available_size) const {
+  // Below the gap, the header row is as tall as a tab row, so its hover fill
+  // matches theirs. The name field centers in it.
+  gfx::Size size = views::View::CalculatePreferredSize(available_size);
+  size.set_height(kTopGap +
+                  GetLayoutConstant(LayoutConstant::kVerticalTabHeight));
+  return size;
 }
 
 void SpaceHeaderView::OnThemeChanged() {
@@ -394,10 +421,17 @@ bool SpaceHeaderView::HandleKeyEvent(views::Textfield* sender,
   if (key_event.key_code() == ui::VKEY_RETURN) {
     // The name is kept now, also when the name field never had the focus.
     CommitName();
+    const bool pick_icon = pick_icon_after_naming_ &&
+                           !FindSpaceIcon(SpaceTheme::From(space_)->icon());
+    pick_icon_after_naming_ = false;
     FocusPage();
+    if (pick_icon) {
+      picker_menu_->ShowIconBubble();
+    }
     return true;
   }
   if (key_event.key_code() == ui::VKEY_ESCAPE) {
+    pick_icon_after_naming_ = false;
     reverting_ = true;
     FocusPage();
     reverting_ = false;
@@ -430,6 +464,8 @@ void SpaceHeaderView::OnViewBoundsChanged(views::View* observed_view) {
 }
 
 void SpaceHeaderView::OnViewBlurred(views::View* observed_view) {
+  // Only Enter goes on from naming to the icon picker.
+  pick_icon_after_naming_ = false;
   if (!reverting_) {
     CommitName();
   }
@@ -466,8 +502,11 @@ void SpaceHeaderView::Update() {
   // Without an icon, the name starts where the icon would.
   const bool has_icon = FindSpaceIcon(SpaceTheme::From(space_)->icon());
   icon_button_->SetVisible(has_icon);
+  const int name_inset = has_icon ? kNameInset : kGlyphInkInset;
+  // A textfield draws its text 1 dip lower than a label in the same row; the
+  // bottom margin lifts it onto the line of the tab titles.
   name_->SetProperty(views::kMarginsKey,
-                     gfx::Insets::TLBR(0, has_icon ? kNameInset : 0, 0, 0));
+                     gfx::Insets::TLBR(0, name_inset, 2, 0));
   SchedulePaint();
 }
 

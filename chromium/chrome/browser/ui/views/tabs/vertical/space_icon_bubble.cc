@@ -50,9 +50,11 @@ constexpr int kCellSpacing = 4;
 constexpr int kCellRadius = 8;
 constexpr int kIconSize = 16;
 constexpr int kDotDiameter = 8;
-// The glyphs of the first column line up with the title, so the cells hang
-// into the padding of the bubble.
-constexpr int kCellInset = (kCellSize - kIconSize) / 2;
+// The ink of the glyphs of the first column lines up with the title, so the
+// cells hang into the padding of the bubble. The ink of a 16 dip glyph starts
+// this far into it.
+constexpr int kGlyphInkInset = 3;
+constexpr int kCellInset = (kCellSize - kIconSize) / 2 + kGlyphInkInset;
 
 // A cell of the grid: an icon, or the dot of a space without one. The icon
 // the space has now sits on a fill.
@@ -119,8 +121,12 @@ SpaceIconBubble::SpaceIconBubble(views::View* anchor_view,
   SetShowCloseButton(false);
   SetTitle(IDS_SPACE_ICON_TITLE);
   set_title_margins(gfx::Insets::TLBR(kPadding, kPadding, 0, kPadding));
+  // Only the left edge follows the ink: the right and bottom edges keep the
+  // cell's own padding, so the grid stays centered in its chips.
+  constexpr int kCellPadding = (kCellSize - kIconSize) / 2;
   set_margins(gfx::Insets::TLBR(kTitleSpacing, kPadding - kCellInset,
-                                kPadding - kCellInset, kPadding - kCellInset));
+                                kPadding - kCellPadding,
+                                kPadding - kCellPadding));
 
   const SpaceTheme* const theme = SpaceTheme::From(space);
   auto grid = std::make_unique<views::BoxLayoutView>();

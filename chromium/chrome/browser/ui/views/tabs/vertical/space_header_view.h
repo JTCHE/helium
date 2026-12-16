@@ -43,6 +43,9 @@ class SpaceHeaderView : public views::View,
   // Puts the name of `space` in edit mode with all of it selected, as for a
   // new space. Returns false if the space shows no header.
   static bool StartRenaming(BrowserWindowInterface* space);
+  // Starts the rename of a new space. A name kept with Enter goes on to the
+  // icon picker, so a new space gets told apart from the others at once.
+  static bool StartNaming(BrowserWindowInterface* space);
 
   // Shows the current name of `space` in its header, as after a restore.
   static void UpdateName(BrowserWindowInterface* space);
@@ -58,6 +61,8 @@ class SpaceHeaderView : public views::View,
   bool OnMousePressed(const ui::MouseEvent& event) override;
   void OnPaint(gfx::Canvas* canvas) override;
   void OnThemeChanged() override;
+  gfx::Size CalculatePreferredSize(
+      const views::SizeBounds& available_size) const override;
 
  private:
   // While the name is edited, a press anywhere else in the window keeps the
@@ -113,6 +118,8 @@ class SpaceHeaderView : public views::View,
   // Kept from the enter and exit events, which also come from accessibility
   // tools that do not move the pointer.
   bool hovered_ = false;
+  // Set while a new space is named: Enter then opens the icon picker.
+  bool pick_icon_after_naming_ = false;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_HEADER_VIEW_H_

@@ -137,9 +137,11 @@ void SpaceMenu::Build() {
     case Kind::kHiddenSpaces: {
       const std::vector<BrowserWindowInterface*> spaces =
           spaces::GetSpaces(space_.get());
-      for (size_t i = first_hidden_space_; i < spaces.size(); ++i) {
-        menu_model_.AddItem(kFirstSpace + static_cast<int>(i),
-                            spaces::GetSpaceName(spaces[i]));
+      for (const size_t index : hidden_spaces_) {
+        if (index < spaces.size()) {
+          menu_model_.AddItem(kFirstSpace + static_cast<int>(index),
+                              spaces::GetSpaceName(spaces[index]));
+        }
       }
       break;
     }

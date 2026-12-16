@@ -18,6 +18,11 @@
 #include "base/task/sequenced_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/layout_constants.h"
@@ -71,10 +76,14 @@ void PaintChip(views::View* button, gfx::Canvas* canvas, ui::ColorId color_id) {
 
 // The glyphs of spaces that are not shown fade, so the shown space stands
 // out without a fill behind it.
-constexpr SkAlpha kHiddenSpaceAlpha = 0x5A;
+constexpr SkAlpha kHiddenSpaceAlpha = 0x73;
+// A space with a color keeps it on its faded mark, so the color helps find it.
+constexpr SkAlpha kHiddenColoredSpaceAlpha = 0x66;
 constexpr int kBarIconSize = 16;
-// A space without an icon shows a dot.
-constexpr int kDotDiameter = 6;
+// A space without an icon shows a dot, of about the ink area of an icon.
+constexpr int kDotDiameter = 8;
+// A crowded row narrows the marks down to this width before it hides any.
+constexpr int kMinimumMarkWidth = 18;
 
 // The mark of a space in the bar: its icon, or a dot without one. Its name
 // shows as a tooltip. Dragging the mark along
@@ -94,6 +103,7 @@ class SpaceButton : public views::Button {
     views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
                                                   GetChipRadius());
     UpdateName();
+    width_ = GetBarButtonSize();
     // The dot and the chip take the new color of the space.
     theme_subscription_ = SpaceTheme::From(space)->RegisterChangedCallback(
         base::BindRepeating(&views::View::SchedulePaint,
@@ -105,16 +115,38 @@ class SpaceButton : public views::Button {
       return;
     }
     const std::u16string name = spaces::GetSpaceName(space_.get());
-    SetTooltipText(name);
-    GetViewAccessibility().SetName(name);
+    // With several profiles, the tooltip also says which one the space uses.
+    std::u16string tooltip = name;
+    ProfileAttributesStorage& storage =
+        g_browser_process->profile_manager()->GetProfileAttributesStorage();
+    if (storage.GetNumberOfProfiles() > 1) {
+      if (ProfileAttributesEntry* const entry =
+              storage.GetProfileAttributesWithPath(
+                  space_->GetProfile()->GetPath())) {
+        tooltip = l10n_util::GetStringFUTF16(IDS_SPACE_TOOLTIP_WITH_PROFILE,
+                                             name, entry->GetName());
+      }
+    }
+    SetTooltipText(tooltip);
+    GetViewAccessibility().SetName(tooltip);
     SchedulePaint();
+  }
+
+  bool selected() const { return selected_; }
+
+  void SetMarkWidth(int width) {
+    if (width_ == width) {
+      return;
+    }
+    width_ = width;
+    PreferredSizeChanged();
   }
 
  private:
   // views::Button:
   gfx::Size CalculatePreferredSize(
       const views::SizeBounds& available_size) const override {
-    return gfx::Size(GetBarButtonSize(), GetBarButtonSize());
+    return gfx::Size(width_, GetBarButtonSize());
   }
 
   bool OnMousePressed(const ui::MouseEvent& event) override {
@@ -162,10 +194,16 @@ class SpaceButton : public views::Button {
     // The window takes the color of the shown space, so the glyphs stay in
     // the color of the text.
     const SpaceTheme* const theme = SpaceTheme::From(space_.get());
+    // A space with a color shows it on its mark, at full strength when it is
+    // the shown space, so its mark keeps one look in both states.
+    const std::optional<SpaceColor> color = theme->color();
     SkColor glyph_color =
-        GetColorProvider()->GetColor(kColorTabForegroundActiveFrameActive);
+        color ? SpaceTheme::GetSeedColor(*color)
+              : GetColorProvider()->GetColor(
+                    kColorTabForegroundActiveFrameActive);
     if (!selected_) {
-      glyph_color = SkColorSetA(glyph_color, kHiddenSpaceAlpha);
+      glyph_color = SkColorSetA(
+          glyph_color, color ? kHiddenColoredSpaceAlpha : kHiddenSpaceAlpha);
     }
     if (const gfx::VectorIcon* const icon = FindSpaceIcon(theme->icon())) {
       const gfx::ImageSkia image =
@@ -186,6 +224,7 @@ class SpaceButton : public views::Button {
   const bool selected_;
   gfx::Point press_point_;
   bool dragging_ = false;
+  int width_ = 0;
   base::CallbackListSubscription theme_subscription_;
 };
 
@@ -219,9 +258,16 @@ class BarIconButton : public views::Button {
     if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
       PaintChip(this, canvas, kColorTabBackgroundInactiveHoverFrameActive);
     }
+    // "+" and the overflow are secondary: the shown space is the one bright
+    // thing in the bar. They come up under the pointer.
+    const bool active =
+        GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+    // At rest they are as quiet as the marks of the spaces not shown.
+    const SkColor text_color =
+        GetColorProvider()->GetColor(kColorTabForegroundActiveFrameActive);
     const gfx::ImageSkia image = gfx::CreateVectorIcon(
         *icon_, kBarIconSize,
-        GetColorProvider()->GetColor(kColorTabForegroundActiveFrameActive));
+        active ? text_color : SkColorSetA(text_color, kHiddenSpaceAlpha));
     canvas->DrawImageInt(image, (width() - image.width()) / 2,
                          (height() - image.height()) / 2);
   }
@@ -299,36 +345,71 @@ void SpaceSwitcher::OnBoundsChanged(const gfx::Rect& previous_bounds) {
   UpdateOverflow();
 }
 
+// static
+int SpaceSwitcher::GetButtonSize() {
+  return GetBarButtonSize();
+}
+
 void SpaceSwitcher::UpdateOverflow() {
   if (!overflow_button_ || !new_space_button_) {
     return;
   }
-  // In a row, the buttons keep their size; the spaces that do not fit are in
-  // the menu of the overflow button.
-  size_t shown_count = spaces_.size();
-  if (GetOrientation() == views::BoxLayout::Orientation::kHorizontal) {
+  // In a crowded row the marks narrow first. The spaces that still do not
+  // fit go in the menu of the overflow button, but the shown space always
+  // keeps its mark, so the bar says where the window is.
+  const int count = static_cast<int>(spaces_.size());
+  int shown_count = count;
+  int mark_width = GetBarButtonSize();
+  if (GetOrientation() == views::BoxLayout::Orientation::kHorizontal &&
+      count > 0) {
     const int spacing = GetBetweenChildSpacing();
-    const int pitch = GetBarButtonSize() + spacing;
+    const int full_width = GetBarButtonSize();
     // The spacer before "+" takes a spacing of its own.
     const int room =
         width() - new_space_button_->GetPreferredSize().width() - 2 * spacing;
-    if (static_cast<int>(spaces_.size()) * pitch > room) {
+    // A narrowed row starts half the narrowing further in, so the first mark
+    // stays centered on the icons of the tabs:
+    // count * (width + spacing) + (full_width - width) / 2 <= room.
+    const int fitting_width =
+        (2 * room - 2 * count * spacing - full_width) / (2 * count - 1);
+    mark_width = std::clamp(fitting_width, kMinimumMarkWidth, full_width);
+    if (fitting_width < kMinimumMarkWidth) {
       const int room_with_overflow =
-          room - overflow_button_->GetPreferredSize().width() - spacing;
-      shown_count = static_cast<size_t>(std::max(0, room_with_overflow / pitch));
+          room - (full_width - kMinimumMarkWidth) / 2 -
+          overflow_button_->GetPreferredSize().width() - spacing;
+      shown_count =
+          std::max(1, room_with_overflow / (kMinimumMarkWidth + spacing));
+    }
+    SetInsideBorderInsets(
+        gfx::Insets::TLBR(0, (full_width - mark_width) / 2, 0, 0));
+  }
+  int selected_index = -1;
+  for (int i = 0; i < count; ++i) {
+    if (static_cast<SpaceButton*>(children()[i])->selected()) {
+      selected_index = i;
     }
   }
-  first_hidden_space_ = shown_count;
-  for (size_t i = 0; i < spaces_.size(); ++i) {
-    children()[i]->SetVisible(i < shown_count);
+  // The last shown place goes to the shown space when it would be hidden.
+  const int swapped_index =
+      selected_index >= shown_count ? shown_count - 1 : -1;
+  hidden_spaces_.clear();
+  for (int i = 0; i < count; ++i) {
+    auto* const button = static_cast<SpaceButton*>(children()[i]);
+    button->SetMarkWidth(mark_width);
+    const bool visible =
+        (i < shown_count && i != swapped_index) || i == selected_index;
+    button->SetVisible(visible);
+    if (!visible) {
+      hidden_spaces_.push_back(static_cast<size_t>(i));
+    }
   }
-  overflow_button_->SetVisible(shown_count < spaces_.size());
+  overflow_button_->SetVisible(!hidden_spaces_.empty());
 }
 
 void SpaceSwitcher::ShowHiddenSpaces(views::View* button) {
   menu_ = std::make_unique<SpaceMenu>(browser_.get(), button,
                                       SpaceMenu::Kind::kHiddenSpaces);
-  menu_->set_first_hidden_space(first_hidden_space_);
+  menu_->set_hidden_spaces(hidden_spaces_);
   menu_->Run(button->GetBoundsInScreen(),
              views::MenuAnchorPosition::kBubbleTopRight,
              ui::mojom::MenuSourceType::kMouse);
