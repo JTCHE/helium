@@ -27,11 +27,13 @@ class SpaceGroup {
   static constexpr char kOrderSessionKey[] = "space_order";
 
   // The Local State list of the spaces the user made, in their order. Each is
-  // a dictionary with the base name of its profile, its name and its color.
+  // a dictionary with the base name of its profile, its name, its color and
+  // its icon.
   static constexpr char kSpacesPref[] = "helium.spaces";
   static constexpr char kProfileKey[] = "profile";
   static constexpr char kNameKey[] = "name";
   static constexpr char kColorKey[] = "color";
+  static constexpr char kIconKey[] = "icon";
 
   static void RegisterLocalStatePrefs(PrefRegistrySimple* registry);
 

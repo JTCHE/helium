@@ -24,10 +24,10 @@ class LabelButton;
 class Textfield;
 }  // namespace views
 
-// The header of a space, between the pinned tabs and the other tabs: its dot,
-// which opens its color picker, and its name, which is edited in place. While
-// the pointer is over it, or the name is edited, it also shows the profile of
-// the space and a button for its menu.
+// The header of a space, between the pinned tabs and the other tabs: its icon,
+// which opens its icon picker, its name, which is edited in place, its profile
+// when the spaces of the window do not share one, a button for its color
+// picker and a button for its menu.
 class SpaceHeaderView : public views::View,
                         public views::TextfieldController,
                         public views::ContextMenuController,
@@ -50,6 +50,7 @@ class SpaceHeaderView : public views::View,
   // Opens the color picker of `space` at its header. Returns false if the
   // space shows no header.
   static bool ShowColorPicker(BrowserWindowInterface* space);
+  static bool ShowIconPicker(BrowserWindowInterface* space);
 
   // views::View:
   void OnMouseEntered(const ui::MouseEvent& event) override;
@@ -87,16 +88,19 @@ class SpaceHeaderView : public views::View,
   void FocusPage();
 
   void OnProfilePressed();
+  void OnIconPressed();
   void OnColorPressed();
   void OnMenuPressed();
 
   const raw_ptr<BrowserWindowInterface> space_;
   raw_ptr<views::Textfield> name_ = nullptr;
   raw_ptr<views::LabelButton> profile_button_ = nullptr;
+  raw_ptr<views::Button> icon_button_ = nullptr;
   raw_ptr<views::Button> color_button_ = nullptr;
   raw_ptr<views::Button> menu_button_ = nullptr;
 
-  std::unique_ptr<SpaceMenu> color_menu_;
+  // Opens the pickers below the header.
+  std::unique_ptr<SpaceMenu> picker_menu_;
   std::unique_ptr<SpaceMenu> menu_;
   std::unique_ptr<SpaceMenu> profile_menu_;
   std::unique_ptr<SpaceMenu> sidebar_menu_;

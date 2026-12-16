@@ -19,13 +19,13 @@
 #include "ui/views/view_observer.h"
 
 class BrowserWindowInterface;
-class SpaceThemeBubble;
 
 namespace gfx {
 class Rect;
 }  // namespace gfx
 
 namespace views {
+class BubbleDialogDelegate;
 class MenuRunner;
 class View;
 class Widget;
@@ -62,9 +62,10 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
 
   void set_first_hidden_space(size_t index) { first_hidden_space_ = index; }
 
-  // Opens the color picker of the space at the anchor.
+  // Opens the color picker or the icon picker of the space at the anchor.
   void ShowThemeBubble();
-  void OnThemeBubbleClosed();
+  void ShowIconBubble();
+  void OnBubbleClosed();
 
  private:
   // views::ViewObserver:
@@ -98,8 +99,8 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
   std::unique_ptr<views::MenuRunner> menu_runner_;
 
   // The widget goes before the bubble, which is its delegate.
-  std::unique_ptr<SpaceThemeBubble> theme_bubble_;
-  std::unique_ptr<views::Widget> theme_bubble_widget_;
+  std::unique_ptr<views::BubbleDialogDelegate> bubble_;
+  std::unique_ptr<views::Widget> bubble_widget_;
   base::ScopedObservation<views::View, views::ViewObserver> anchor_observation_{
       this};
 };

@@ -75,6 +75,14 @@ void SpaceTheme::SetColor(std::optional<SpaceColor> color) {
   changed_callbacks_.Notify();
 }
 
+void SpaceTheme::SetIcon(std::string icon) {
+  if (icon == icon_) {
+    return;
+  }
+  icon_ = std::move(icon);
+  changed_callbacks_.Notify();
+}
+
 base::CallbackListSubscription SpaceTheme::RegisterChangedCallback(
     base::RepeatingClosure callback) {
   return changed_callbacks_.Add(std::move(callback));

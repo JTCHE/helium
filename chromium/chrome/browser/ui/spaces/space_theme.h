@@ -53,7 +53,12 @@ class SpaceTheme {
   std::optional<SpaceColor> color() const { return color_; }
   void SetColor(std::optional<SpaceColor> color);
 
-  // Runs `callback` after every change of the color.
+  // The name of the icon of the space, which is empty for a space that shows
+  // its color as a dot.
+  const std::string& icon() const { return icon_; }
+  void SetIcon(std::string icon);
+
+  // Runs `callback` after every change of the color or the icon.
   base::CallbackListSubscription RegisterChangedCallback(
       base::RepeatingClosure callback);
 
@@ -67,6 +72,7 @@ class SpaceTheme {
 
  private:
   std::optional<SpaceColor> color_;
+  std::string icon_;
 
   base::RepeatingClosureList changed_callbacks_;
   ui::ScopedUnownedUserData<SpaceTheme> scoped_unowned_user_data_;

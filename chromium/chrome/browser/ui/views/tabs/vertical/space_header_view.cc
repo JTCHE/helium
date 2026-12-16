@@ -14,6 +14,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -25,6 +26,7 @@
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_icons.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_switcher.h"
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
@@ -37,6 +39,8 @@
 #include "ui/color/color_id.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/image/image_skia.h"
+#include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/range/range.h"
 #include "ui/gfx/text_elider.h"
 #include "ui/views/accessibility/view_accessibility.h"
@@ -76,18 +80,19 @@ constexpr int kTopGap = 6;
 // The profile gives way to the name when the header is narrow.
 constexpr int kProfileMaxWidthDivisor = 3;
 
-// A dot in the color of the space, which is neutral for a space without one.
-// Pressing it opens the color picker.
-class SpaceDot : public views::Button {
-  METADATA_HEADER(SpaceDot, views::Button)
+// The icon of the space, or a dot for a space without one, in the color of
+// the space, which is neutral for a space without one. Pressing it opens the
+// icon picker.
+class SpaceIconButton : public views::Button {
+  METADATA_HEADER(SpaceIconButton, views::Button)
 
  public:
-  SpaceDot(BrowserWindowInterface* space, PressedCallback callback)
+  SpaceIconButton(BrowserWindowInterface* space, PressedCallback callback)
       : views::Button(std::move(callback)), space_(space->GetWeakPtr()) {
     SetPreferredSize(gfx::Size(kIconSize, kIconSize));
-    SetTooltipText(l10n_util::GetStringUTF16(IDS_CHANGE_SPACE_COLOR));
+    SetTooltipText(l10n_util::GetStringUTF16(IDS_CHANGE_SPACE_ICON));
     GetViewAccessibility().SetName(
-        l10n_util::GetStringUTF16(IDS_CHANGE_SPACE_COLOR));
+        l10n_util::GetStringUTF16(IDS_CHANGE_SPACE_ICON));
     views::FocusRing::Install(this);
     views::InstallCircleHighlightPathGenerator(this);
   }
@@ -97,9 +102,21 @@ class SpaceDot : public views::Button {
     flags.setAntiAlias(true);
     const std::optional<SpaceColor> color =
         space_ ? SpaceTheme::From(space_.get())->color() : std::nullopt;
-    flags.setColor(color ? SpaceTheme::GetSeedColor(*color)
-                         : GetColorProvider()->GetColor(
-                               kColorTabForegroundInactiveFrameActive));
+    const SkColor foreground =
+        color ? SpaceTheme::GetSeedColor(*color)
+              : GetColorProvider()->GetColor(
+                    kColorTabForegroundInactiveFrameActive);
+    const gfx::VectorIcon* const icon =
+        space_ ? FindSpaceIcon(SpaceTheme::From(space_.get())->icon())
+               : nullptr;
+    if (icon) {
+      const gfx::ImageSkia image =
+          gfx::CreateVectorIcon(*icon, kIconSize, foreground);
+      canvas->DrawImageInt(image, (width() - image.width()) / 2,
+                           (height() - image.height()) / 2);
+      return;
+    }
+    flags.setColor(foreground);
     // The dot grows under the pointer, to show that it is a button.
     const bool hovered =
         GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
@@ -112,7 +129,7 @@ class SpaceDot : public views::Button {
   const base::WeakPtr<BrowserWindowInterface> space_;
 };
 
-BEGIN_METADATA(SpaceDot)
+BEGIN_METADATA(SpaceIconButton)
 END_METADATA
 
 // The name field draws on the sidebar, which is not opaque, so its text gets
@@ -188,8 +205,8 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
   SetNotifyEnterExitOnChild(true);
   set_context_menu_controller(this);
 
-  color_button_ = AddChildView(std::make_unique<SpaceDot>(
-      space, base::BindRepeating(&SpaceHeaderView::OnColorPressed,
+  icon_button_ = AddChildView(std::make_unique<SpaceIconButton>(
+      space, base::BindRepeating(&SpaceHeaderView::OnIconPressed,
                                  base::Unretained(this))));
 
   name_ = AddChildView(std::make_unique<SpaceNameField>());
@@ -217,13 +234,18 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
   profile_button_->SetTextSubpixelRenderingEnabled(false);
   profile_button_->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(2, 6)));
 
+  color_button_ = AddChildView(MakeIconButton(
+      base::BindRepeating(&SpaceHeaderView::OnColorPressed,
+                          base::Unretained(this)),
+      kBrushFilledIcon, IDS_CHANGE_SPACE_COLOR));
+
   menu_button_ = AddChildView(MakeIconButton(
       base::BindRepeating(&SpaceHeaderView::OnMenuPressed,
                           base::Unretained(this)),
       views::kMoreHorizIcon, IDS_SPACE_OPTIONS));
 
-  // The color picker opens below the header, so the header shows the color.
-  color_menu_ =
+  // The pickers open below the header, so the header shows what they pick.
+  picker_menu_ =
       std::make_unique<SpaceMenu>(space, this, SpaceMenu::Kind::kSpace);
   menu_ = std::make_unique<SpaceMenu>(space, menu_button_,
                                       SpaceMenu::Kind::kSpace);
@@ -279,7 +301,17 @@ bool SpaceHeaderView::ShowColorPicker(BrowserWindowInterface* space) {
     return false;
   }
   header->UpdateButtonsVisibility();
-  header->color_menu_->ShowThemeBubble();
+  header->picker_menu_->ShowThemeBubble();
+  return true;
+}
+
+// static
+bool SpaceHeaderView::ShowIconPicker(BrowserWindowInterface* space) {
+  SpaceHeaderView* const header = FindHeader(space);
+  if (!header) {
+    return false;
+  }
+  header->picker_menu_->ShowIconBubble();
   return true;
 }
 
@@ -450,8 +482,12 @@ void SpaceHeaderView::OnProfilePressed() {
                      ui::mojom::MenuSourceType::kNone);
 }
 
+void SpaceHeaderView::OnIconPressed() {
+  picker_menu_->ShowIconBubble();
+}
+
 void SpaceHeaderView::OnColorPressed() {
-  color_menu_->ShowThemeBubble();
+  picker_menu_->ShowThemeBubble();
 }
 
 void SpaceHeaderView::OnMenuPressed() {

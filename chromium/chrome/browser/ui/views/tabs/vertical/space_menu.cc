@@ -19,6 +19,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_header_view.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_icon_bubble.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_theme_bubble.h"
 #include "chrome/grit/generated_resources.h"
 #include "ui/base/base_window.h"
@@ -35,6 +36,7 @@ enum Command {
   kNewTab,
   kRenameSpace,
   kChangeColor,
+  kChangeIcon,
   kDeleteSpace,
   kSpaceOptions,
   kProfileMenu,
@@ -56,7 +58,7 @@ SpaceMenu::SpaceMenu(BrowserWindowInterface* space,
 SpaceMenu::~SpaceMenu() = default;
 
 void SpaceMenu::OnViewRemovedFromWidget(views::View* view) {
-  theme_bubble_widget_.reset();
+  bubble_widget_.reset();
 }
 
 void SpaceMenu::OnViewIsDeleting(views::View* view) {
@@ -77,24 +79,36 @@ void SpaceMenu::ShowThemeBubble() {
   if (!space_) {
     return;
   }
-  // The old bubble goes before its widget.
-  theme_bubble_widget_.reset();
-  theme_bubble_ = std::make_unique<SpaceThemeBubble>(anchor_, space_.get());
-  theme_bubble_widget_ = theme_bubble_->Show(base::BindOnce(
-      &SpaceMenu::OnThemeBubbleClosed, base::Unretained(this)));
+  // The old widget goes before the new bubble replaces its delegate.
+  bubble_widget_.reset();
+  auto bubble = std::make_unique<SpaceThemeBubble>(anchor_, space_.get());
+  bubble_widget_ = bubble->Show(
+      base::BindOnce(&SpaceMenu::OnBubbleClosed, base::Unretained(this)));
+  bubble_ = std::move(bubble);
 }
 
-void SpaceMenu::OnThemeBubbleClosed() {
+void SpaceMenu::ShowIconBubble() {
+  if (!space_) {
+    return;
+  }
+  bubble_widget_.reset();
+  auto bubble = std::make_unique<SpaceIconBubble>(anchor_, space_.get());
+  bubble_widget_ = bubble->Show(
+      base::BindOnce(&SpaceMenu::OnBubbleClosed, base::Unretained(this)));
+  bubble_ = std::move(bubble);
+}
+
+void SpaceMenu::OnBubbleClosed() {
   // The bubble closes in the middle of an event of its own widget, as when it
   // loses activation, so the widget and then the bubble go after that event.
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
                      [](std::unique_ptr<views::Widget> widget,
-                        std::unique_ptr<SpaceThemeBubble> bubble) {
+                        std::unique_ptr<views::BubbleDialogDelegate> bubble) {
                        widget.reset();
                        bubble.reset();
                      },
-                     std::move(theme_bubble_widget_), std::move(theme_bubble_)));
+                     std::move(bubble_widget_), std::move(bubble_)));
 }
 
 void SpaceMenu::Build() {
@@ -137,6 +151,7 @@ void SpaceMenu::Build() {
 
 void SpaceMenu::AddSpaceOptions(ui::SimpleMenuModel& model) {
   model.AddItemWithStringId(kRenameSpace, IDS_NAME_SPACE);
+  model.AddItemWithStringId(kChangeIcon, IDS_CHANGE_SPACE_ICON);
   model.AddItemWithStringId(kChangeColor, IDS_CHANGE_SPACE_COLOR);
   if (AddProfiles(profile_menu_model_)) {
     model.AddSubMenuWithStringId(kProfileMenu, IDS_SPACE_PROFILE,
@@ -229,5 +244,8 @@ void SpaceMenu::ExecuteCommand(int command_id, int event_flags) {
     // Without a header, as in a collapsed tab strip, the picker opens at the
     // anchor of the menu.
     ShowThemeBubble();
+  } else if (command_id == kChangeIcon &&
+             !SpaceHeaderView::ShowIconPicker(space_.get())) {
+    ShowIconBubble();
   }
 }

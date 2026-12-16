@@ -115,6 +115,8 @@ void ApplySavedSpace(BrowserWindowInterface* space,
   } else {
     SpaceTheme::From(space)->SetColor(std::nullopt);
   }
+  const std::string* const icon = saved.FindString(SpaceGroup::kIconKey);
+  SpaceTheme::From(space)->SetIcon(icon ? *icon : std::string());
 }
 
 // Pairs each saved space with a space of the window: the first space with its
@@ -273,6 +275,7 @@ void SaveSpaces(BrowserWindowInterface* space) {
     entry.Set(SpaceGroup::kNameKey,
               WindowMetadataController::From(each)->user_title());
     entry.Set(SpaceGroup::kColorKey, SpaceTheme::From(each)->ToSessionValue());
+    entry.Set(SpaceGroup::kIconKey, SpaceTheme::From(each)->icon());
     spaces.Append(std::move(entry));
   }
   PrefService* const local_state = GetLocalState();

@@ -144,6 +144,7 @@ void ReplaceSpace(base::WeakPtr<BrowserWindowInterface> space,
       WindowMetadataController::From(space.get())->user_title());
   SpaceTheme* const theme = SpaceTheme::From(new_space);
   theme->SetColor(SpaceTheme::From(space.get())->color());
+  theme->SetIcon(SpaceTheme::From(space.get())->icon());
   if (SessionService* const session_service =
           SessionServiceFactory::GetForProfileIfExisting(profile)) {
     session_service->AddWindowExtraData(new_space->GetSessionID(),

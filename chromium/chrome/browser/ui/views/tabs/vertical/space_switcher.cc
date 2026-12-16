@@ -25,6 +25,7 @@
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_icons.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
 #include "chrome/grit/generated_resources.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -75,6 +76,8 @@ void PaintChip(views::View* button, gfx::Canvas* canvas, ui::ColorId color_id) {
 
 // The opacity of the mark of a space with a color that is not shown.
 constexpr SkAlpha kHiddenColorAlpha = 0x99;
+// The icons of the bar are as large as the letters of the marks.
+constexpr int kBarIconSize = 16;
 
 // The mark of a space comes from its own name only, so it stays the same
 // when other spaces come and go: the first letter, then the number the name
@@ -189,6 +192,15 @@ class SpaceButton : public views::Button {
     if (color && !selected_) {
       text_color = SkColorSetA(text_color, kHiddenColorAlpha);
     }
+    // A space with an icon shows it in place of the letters of its name.
+    if (const gfx::VectorIcon* const icon =
+            FindSpaceIcon(SpaceTheme::From(space_.get())->icon())) {
+      const gfx::ImageSkia image =
+          gfx::CreateVectorIcon(*icon, kBarIconSize, text_color);
+      canvas->DrawImageInt(image, (width() - image.width()) / 2,
+                           (height() - image.height()) / 2);
+      return;
+    }
     canvas->DrawStringRectWithFlags(
         GetMark(), GetMarkFont(), text_color, GetLocalBounds(),
         gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
@@ -245,14 +257,11 @@ class BarIconButton : public views::Button {
       PaintChip(this, canvas, kColorTabBackgroundInactiveHoverFrameActive);
     }
     const gfx::ImageSkia image = gfx::CreateVectorIcon(
-        *icon_, kIconSize,
+        *icon_, kBarIconSize,
         GetColorProvider()->GetColor(kColorTabForegroundInactiveFrameActive));
     canvas->DrawImageInt(image, (width() - image.width()) / 2,
                          (height() - image.height()) / 2);
   }
-
-  // As large as the letters of the marks.
-  static constexpr int kIconSize = 16;
 
   const raw_ref<const gfx::VectorIcon> icon_;
 };
