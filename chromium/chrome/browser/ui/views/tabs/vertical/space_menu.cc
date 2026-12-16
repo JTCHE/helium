@@ -134,9 +134,6 @@ void SpaceMenu::Build() {
       menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
       menu_model_.AddItemWithStringId(kNewTab, IDS_NEW_TAB);
       break;
-    case Kind::kProfile:
-      AddProfiles(menu_model_);
-      break;
     case Kind::kHiddenSpaces: {
       const std::vector<BrowserWindowInterface*> spaces =
           spaces::GetSpaces(space_.get());

@@ -11,12 +11,10 @@
 
 #include "base/callback_list.h"
 #include "base/functional/bind.h"
-#include "base/i18n/case_conversion.h"
 #include "base/i18n/rtl.h"
 #include "base/strings/string_util.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
-#include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
@@ -34,7 +32,6 @@
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
-#include "ui/gfx/font_list.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/vector_icon_types.h"
@@ -43,8 +40,6 @@
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/menu/menu_types.h"
-#include "ui/views/style/typography.h"
-#include "ui/views/style/typography_provider.h"
 #include "ui/views/view_utils.h"
 
 namespace {
@@ -74,28 +69,16 @@ void PaintChip(views::View* button, gfx::Canvas* canvas, ui::ColorId color_id) {
   canvas->DrawRoundRect(button->GetLocalBounds(), GetChipRadius(), flags);
 }
 
-// The opacity of the mark of a space with a color that is not shown.
-constexpr SkAlpha kHiddenColorAlpha = 0x99;
-// The icons of the bar are as large as the letters of the marks.
+// The glyphs of spaces that are not shown fade, so the shown space stands
+// out without a fill behind it.
+constexpr SkAlpha kHiddenSpaceAlpha = 0x5A;
 constexpr int kBarIconSize = 16;
+// A space without an icon shows a dot.
+constexpr int kDotDiameter = 6;
 
-// The mark of a space comes from its own name only, so it stays the same
-// when other spaces come and go: the first letter, then the number the name
-// ends with, if any ("Space 2" gives "S2", "Client 12" gives "C12").
-std::u16string GetMarkOfName(const std::u16string& name) {
-  if (name.empty()) {
-    return name;
-  }
-  size_t digits_start = name.size();
-  while (digits_start > 1 && base::IsAsciiDigit(name[digits_start - 1])) {
-    --digits_start;
-  }
-  return base::i18n::ToUpper(name.substr(0, 1)) + name.substr(digits_start);
-}
-
-// The mark of a space in the bar: the first letters of its name, in the color
-// of the space. Dragging
-// the mark along the others moves the space.
+// The mark of a space in the bar: its icon, or a dot without one. Its name
+// shows as a tooltip. Dragging the mark along
+// the others moves the space.
 class SpaceButton : public views::Button {
   METADATA_HEADER(SpaceButton, views::Button)
 
@@ -170,52 +153,32 @@ class SpaceButton : public views::Button {
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
-    const ui::ColorProvider* const color_provider = GetColorProvider();
-    if (selected_) {
-      PaintChip(this, canvas, kColorTabBackgroundActiveFrameActive);
-    } else if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
+    if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
       PaintChip(this, canvas, kColorTabBackgroundInactiveHoverFrameActive);
     }
-
     if (!space_) {
       return;
     }
-    const std::optional<SpaceColor> color =
-        SpaceTheme::From(space_.get())->color();
-    SkColor text_color =
-        color ? SpaceTheme::GetSeedColor(*color)
-              : color_provider->GetColor(
-                    selected_ ? kColorTabForegroundActiveFrameActive
-                              : kColorTabForegroundInactiveFrameActive);
-    // The color of a space that is not shown stays quieter than the shown
-    // space.
-    if (color && !selected_) {
-      text_color = SkColorSetA(text_color, kHiddenColorAlpha);
+    // The window takes the color of the shown space, so the glyphs stay in
+    // the color of the text.
+    const SpaceTheme* const theme = SpaceTheme::From(space_.get());
+    SkColor glyph_color =
+        GetColorProvider()->GetColor(kColorTabForegroundActiveFrameActive);
+    if (!selected_) {
+      glyph_color = SkColorSetA(glyph_color, kHiddenSpaceAlpha);
     }
-    // A space with an icon shows it in place of the letters of its name.
-    if (const gfx::VectorIcon* const icon =
-            FindSpaceIcon(SpaceTheme::From(space_.get())->icon())) {
+    if (const gfx::VectorIcon* const icon = FindSpaceIcon(theme->icon())) {
       const gfx::ImageSkia image =
-          gfx::CreateVectorIcon(*icon, kBarIconSize, text_color);
+          gfx::CreateVectorIcon(*icon, kBarIconSize, glyph_color);
       canvas->DrawImageInt(image, (width() - image.width()) / 2,
                            (height() - image.height()) / 2);
       return;
     }
-    canvas->DrawStringRectWithFlags(
-        GetMark(), GetMarkFont(), text_color, GetLocalBounds(),
-        gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
-  }
-
-  std::u16string GetMark() const {
-    return GetMarkOfName(spaces::GetSpaceName(space_.get()));
-  }
-
-  static const gfx::FontList& GetMarkFont() {
-    static const base::NoDestructor<gfx::FontList> font(
-        views::TypographyProvider::Get()
-            .GetFont(views::style::CONTEXT_LABEL, views::style::STYLE_PRIMARY)
-            .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
-    return *font;
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(glyph_color);
+    canvas->DrawCircle(gfx::PointF(GetLocalBounds().CenterPoint()),
+                       kDotDiameter / 2.0f, flags);
   }
 
   const raw_ptr<SpaceSwitcher> switcher_;
@@ -258,7 +221,7 @@ class BarIconButton : public views::Button {
     }
     const gfx::ImageSkia image = gfx::CreateVectorIcon(
         *icon_, kBarIconSize,
-        GetColorProvider()->GetColor(kColorTabForegroundInactiveFrameActive));
+        GetColorProvider()->GetColor(kColorTabForegroundActiveFrameActive));
     canvas->DrawImageInt(image, (width() - image.width()) / 2,
                          (height() - image.height()) / 2);
   }
@@ -346,8 +309,9 @@ void SpaceSwitcher::UpdateOverflow() {
   if (GetOrientation() == views::BoxLayout::Orientation::kHorizontal) {
     const int spacing = GetBetweenChildSpacing();
     const int pitch = GetBarButtonSize() + spacing;
+    // The spacer before "+" takes a spacing of its own.
     const int room =
-        width() - new_space_button_->GetPreferredSize().width() - spacing;
+        width() - new_space_button_->GetPreferredSize().width() - 2 * spacing;
     if (static_cast<int>(spaces_.size()) * pitch > room) {
       const int room_with_overflow =
           room - overflow_button_->GetPreferredSize().width() - spacing;
@@ -400,6 +364,9 @@ void SpaceSwitcher::UpdateButtons() {
       },
       base::Unretained(this), base::Unretained(overflow_button.get())));
   overflow_button_ = AddChildView(std::move(overflow_button));
+
+  // In a row, "+" sits at the far end.
+  SetFlexForView(AddChildView(std::make_unique<views::View>()), 1);
 
   auto new_space_button =
       std::make_unique<BarIconButton>(kAddIcon, IDS_NEW_SPACE);

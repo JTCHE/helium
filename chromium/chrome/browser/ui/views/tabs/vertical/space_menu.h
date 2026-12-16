@@ -45,8 +45,6 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
     kSidebar,
     // A new space and a new tab, for the new item button.
     kNewItem,
-    // The profiles, to give the space another one.
-    kProfile,
     // The spaces from `first_hidden_space`, which do not fit in the bar.
     kHiddenSpaces,
   };

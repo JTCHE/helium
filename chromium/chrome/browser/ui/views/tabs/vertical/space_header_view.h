@@ -10,6 +10,7 @@
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/events/event_handler.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/view.h"
@@ -20,14 +21,13 @@ class SpaceMenu;
 
 namespace views {
 class Button;
-class LabelButton;
 class Textfield;
 }  // namespace views
 
 // The header of a space, between the pinned tabs and the other tabs: its icon,
-// which opens its icon picker, its name, which is edited in place, its profile
-// when the spaces of the window do not share one, a button for its color
-// picker and a button for its menu.
+// which opens its icon picker, its name, which is edited in place, a button
+// for its color picker and a button for its menu, which also sets its
+// profile.
 class SpaceHeaderView : public views::View,
                         public views::TextfieldController,
                         public views::ContextMenuController,
@@ -54,13 +54,17 @@ class SpaceHeaderView : public views::View,
 
   // views::View:
   void OnMouseEntered(const ui::MouseEvent& event) override;
-  void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
-  void VisibilityChanged(views::View* starting_from, bool is_visible) override;
   void OnMouseExited(const ui::MouseEvent& event) override;
+  bool OnMousePressed(const ui::MouseEvent& event) override;
   void OnPaint(gfx::Canvas* canvas) override;
   void OnThemeChanged() override;
 
  private:
+  // While the name is edited, a press anywhere else in the window keeps the
+  // name and leaves edit mode.
+  void SetWatchingClicks(bool watching);
+  void OnPressInWindow(const gfx::Point& point_in_screen);
+
   // views::TextfieldController:
   bool HandleKeyEvent(views::Textfield* sender,
                       const ui::KeyEvent& key_event) override;
@@ -77,7 +81,7 @@ class SpaceHeaderView : public views::View,
       const gfx::Point& point,
       ui::mojom::MenuSourceType source_type) override;
 
-  // Shows the name, the profile and the color the space has now.
+  // Shows the name the space has now.
   void Update();
   // The buttons show while the pointer is over the header or the name is
   // edited.
@@ -87,14 +91,12 @@ class SpaceHeaderView : public views::View,
   // Leaves edit mode by focusing the page.
   void FocusPage();
 
-  void OnProfilePressed();
   void OnIconPressed();
   void OnColorPressed();
   void OnMenuPressed();
 
   const raw_ptr<BrowserWindowInterface> space_;
   raw_ptr<views::Textfield> name_ = nullptr;
-  raw_ptr<views::LabelButton> profile_button_ = nullptr;
   raw_ptr<views::Button> icon_button_ = nullptr;
   raw_ptr<views::Button> color_button_ = nullptr;
   raw_ptr<views::Button> menu_button_ = nullptr;
@@ -102,11 +104,15 @@ class SpaceHeaderView : public views::View,
   // Opens the pickers below the header.
   std::unique_ptr<SpaceMenu> picker_menu_;
   std::unique_ptr<SpaceMenu> menu_;
-  std::unique_ptr<SpaceMenu> profile_menu_;
   std::unique_ptr<SpaceMenu> sidebar_menu_;
   base::CallbackListSubscription theme_subscription_;
+  // Set while the name is edited.
+  std::unique_ptr<ui::EventHandler> click_watcher_;
   // Escape leaves edit mode without saving the name.
   bool reverting_ = false;
+  // Kept from the enter and exit events, which also come from accessibility
+  // tools that do not move the pointer.
+  bool hovered_ = false;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_HEADER_VIEW_H_
