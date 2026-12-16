@@ -8,33 +8,25 @@
 #include <memory>
 #include <vector>
 
-#include "base/files/file_path.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "ui/base/metadata/metadata_header_macros.h"
-#include "ui/menus/simple_menu_model.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/layout/box_layout_view.h"
 
 class BrowserWindowInterface;
-class SpaceThemeBubble;
-
-namespace views {
-class MenuRunner;
-class Widget;
-}  // namespace views
+class SpaceMenu;
 
 // A dot in its color for every space in the window of `browser`, which shows
 // the space when pressed, moves it when dragged along the others, and names
-// it, colors it, gives it another profile or closes it from its context menu.
-// The dot of the space of `browser` is highlighted. A last button opens a new
-// space with the profile of `browser`.
+// it, colors it, gives it another profile or deletes it from its context menu.
+// The dot of the space of `browser` is highlighted. A last button opens the
+// menu to make a new space or a new tab.
 class SpaceSwitcher : public views::BoxLayoutView,
                       public views::ContextMenuController,
-                      public ui::SimpleMenuModel::Delegate,
                       public BrowserCollectionObserver {
   METADATA_HEADER(SpaceSwitcher, views::BoxLayoutView)
 
@@ -50,6 +42,9 @@ class SpaceSwitcher : public views::BoxLayoutView,
   void OnSpaceDragged(views::View* button, const gfx::Point& point);
   void OnSpaceDropped(views::View* button);
 
+  // Opens the menu to make a new space or a new tab at `button`.
+  void ShowNewItemMenu(views::View* button);
+
  private:
   // views::View:
   void VisibilityChanged(views::View* starting_from, bool is_visible) override;
@@ -59,11 +54,6 @@ class SpaceSwitcher : public views::BoxLayoutView,
       views::View* source,
       const gfx::Point& point,
       ui::mojom::MenuSourceType source_type) override;
-
-  // ui::SimpleMenuModel::Delegate:
-  void ExecuteCommand(int command_id, int event_flags) override;
-  bool IsCommandIdEnabled(int command_id) const override;
-  bool IsCommandIdChecked(int command_id) const override;
 
   // BrowserCollectionObserver:
   void OnBrowserCreated(BrowserWindowInterface* browser) override;
@@ -80,18 +70,8 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // The space of each dot, in the order of the dots.
   std::vector<base::WeakPtr<BrowserWindowInterface>> spaces_;
 
-  // The button and the space the context menu is open for.
-  raw_ptr<views::View> menu_button_ = nullptr;
-  base::WeakPtr<BrowserWindowInterface> menu_space_;
-  ui::SimpleMenuModel menu_model_{this};
-  // The profiles the space can take, in the order of the profile menu.
-  ui::SimpleMenuModel profile_menu_model_{this};
-  std::vector<base::FilePath> profile_paths_;
-  std::unique_ptr<views::MenuRunner> menu_runner_;
-
-  // The widget goes before the bubble, which is its delegate.
-  std::unique_ptr<SpaceThemeBubble> theme_bubble_;
-  std::unique_ptr<views::Widget> theme_bubble_widget_;
+  // The open menu, of a space or of the new item button.
+  std::unique_ptr<SpaceMenu> menu_;
 
   base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
       browser_collection_observation_{this};

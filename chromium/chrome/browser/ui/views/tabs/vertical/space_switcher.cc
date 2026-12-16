@@ -15,25 +15,17 @@
 #include "base/task/sequenced_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
-#include "chrome/browser/browser_process.h"
-#include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/profiles/profile_attributes_entry.h"
-#include "chrome/browser/profiles/profile_attributes_storage.h"
-#include "chrome/browser/profiles/profile_manager.h"
-#include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
-#include "chrome/browser/ui/views/tabs/vertical/space_theme_bubble.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
 #include "chrome/browser/ui/views/tabs/vertical/top_container_button.h"
 #include "chrome/grit/generated_resources.h"
-#include "ui/base/base_window.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/image_model.h"
-#include "ui/base/models/menu_separator_types.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
@@ -41,19 +33,9 @@
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
-#include "ui/views/controls/menu/menu_runner.h"
-#include "ui/views/widget/widget.h"
+#include "ui/views/controls/menu/menu_types.h"
 
 namespace {
-
-enum Command {
-  kNameSpace,
-  kChangeColor,
-  kCloseSpace,
-  kProfileMenu,
-  // The profiles of the profile menu follow, in its order.
-  kFirstProfile,
-};
 
 void ShowSpace(base::WeakPtr<BrowserWindowInterface> space) {
   // The space may have closed while another space was shown.
@@ -220,7 +202,8 @@ void SpaceSwitcher::VisibilityChanged(views::View* starting_from,
 }
 
 void SpaceSwitcher::UpdateButtons() {
-  menu_button_ = nullptr;
+  // The menu is anchored to a button that goes.
+  menu_.reset();
   RemoveAllChildViews();
   spaces_.clear();
 
@@ -234,8 +217,10 @@ void SpaceSwitcher::UpdateButtons() {
 
   auto new_space_button = std::make_unique<TopContainerButton>();
   new_space_button->SetCallback(base::BindRepeating(
-      [](BrowserWindowInterface* browser) { spaces::NewSpace(browser); },
-      base::Unretained(browser_.get())));
+      [](SpaceSwitcher* switcher, views::View* button) {
+        switcher->ShowNewItemMenu(button);
+      },
+      base::Unretained(this), base::Unretained(new_space_button.get())));
   new_space_button->UpdateIcon(ui::ImageModel::FromVectorIcon(kAddIcon));
   const std::u16string new_space_name =
       l10n_util::GetStringUTF16(IDS_NEW_SPACE);
@@ -267,87 +252,23 @@ void SpaceSwitcher::ShowContextMenuForViewImpl(
     views::View* source,
     const gfx::Point& point,
     ui::mojom::MenuSourceType source_type) {
-  menu_button_ = source;
-  menu_space_ = spaces_[GetIndexOf(source).value()];
-
-  menu_model_.Clear();
-  profile_menu_model_.Clear();
-  profile_paths_.clear();
-  menu_model_.AddItemWithStringId(kNameSpace, IDS_NAME_SPACE);
-  menu_model_.AddItemWithStringId(kChangeColor, IDS_CHANGE_SPACE_COLOR);
-  const std::vector<ProfileAttributesEntry*> profiles =
-      g_browser_process->profile_manager()
-          ->GetProfileAttributesStorage()
-          .GetAllProfilesAttributesSortedByNameWithCheck();
-  // With one profile there is nothing to pick.
-  if (profiles.size() > 1) {
-    for (ProfileAttributesEntry* profile : profiles) {
-      profile_menu_model_.AddCheckItem(
-          kFirstProfile + static_cast<int>(profile_paths_.size()),
-          profile->GetName());
-      profile_paths_.push_back(profile->GetPath());
-    }
-    menu_model_.AddSubMenuWithStringId(kProfileMenu, IDS_SPACE_PROFILE,
-                                       &profile_menu_model_);
-  }
-  menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
-  menu_model_.AddItemWithStringId(kCloseSpace, IDS_CLOSE_SPACE);
-
-  menu_runner_ = std::make_unique<views::MenuRunner>(
-      &menu_model_, views::MenuRunner::CONTEXT_MENU);
-  menu_runner_->RunMenuAt(GetWidget(), nullptr, gfx::Rect(point, gfx::Size()),
-                          views::MenuAnchorPosition::kTopLeft, source_type);
-}
-
-bool SpaceSwitcher::IsCommandIdEnabled(int command_id) const {
-  // The window always keeps one space.
-  return command_id != kCloseSpace || spaces_.size() > 1;
-}
-
-bool SpaceSwitcher::IsCommandIdChecked(int command_id) const {
-  const size_t profile_index = command_id - kFirstProfile;
-  return command_id >= kFirstProfile && menu_space_ &&
-         profile_index < profile_paths_.size() &&
-         profile_paths_[profile_index] == menu_space_->GetProfile()->GetPath();
-}
-
-void SpaceSwitcher::ExecuteCommand(int command_id, int event_flags) {
-  // The space may have closed while the menu was open.
-  if (!menu_space_) {
+  const base::WeakPtr<BrowserWindowInterface> space =
+      spaces_[GetIndexOf(source).value()];
+  if (!space) {
     return;
   }
+  menu_ = std::make_unique<SpaceMenu>(space.get(), source,
+                                      SpaceMenu::Kind::kSpace);
+  menu_->Run(gfx::Rect(point, gfx::Size()),
+             views::MenuAnchorPosition::kTopLeft, source_type);
+}
 
-  if (command_id >= kFirstProfile) {
-    const size_t profile_index = command_id - kFirstProfile;
-    if (profile_index < profile_paths_.size()) {
-      spaces::SetSpaceProfile(menu_space_.get(), profile_paths_[profile_index]);
-    }
-    return;
-  }
-
-  // The window has other spaces, so it stays open.
-  if (command_id == kCloseSpace) {
-    menu_space_->GetWindow()->Close();
-    return;
-  }
-
-  // The name prompt and the theme belong to the space, so the space shows
-  // first.
-  spaces::ShowSpace(menu_space_.get());
-  switch (command_id) {
-    case kNameSpace:
-      chrome::PromptToNameWindow(menu_space_.get());
-      break;
-    case kChangeColor:
-      // The old bubble goes before its widget.
-      theme_bubble_widget_.reset();
-      theme_bubble_ =
-          std::make_unique<SpaceThemeBubble>(menu_button_, menu_space_.get());
-      theme_bubble_widget_ = theme_bubble_->Show(base::BindOnce(
-          [](std::unique_ptr<views::Widget>* widget) { widget->reset(); },
-          base::Unretained(&theme_bubble_widget_)));
-      break;
-  }
+void SpaceSwitcher::ShowNewItemMenu(views::View* button) {
+  menu_ = std::make_unique<SpaceMenu>(browser_.get(), button,
+                                      SpaceMenu::Kind::kNewItem);
+  menu_->Run(button->GetBoundsInScreen(),
+             views::MenuAnchorPosition::kBubbleTopRight,
+             ui::mojom::MenuSourceType::kMouse);
 }
 
 BEGIN_METADATA(SpaceSwitcher)

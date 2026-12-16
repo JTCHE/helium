@@ -10,6 +10,7 @@
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
 
 class BrowserWindowInterface;
+class PrefRegistrySimple;
 
 // The browsers that share one window as spaces share a group. The id of the
 // group is saved with the session of each of them, so that the restored
@@ -24,6 +25,15 @@ class SpaceGroup {
   // The key of the place of a space in its window, in the extra data of a
   // saved window.
   static constexpr char kOrderSessionKey[] = "space_order";
+
+  // The Local State list of the spaces the user made, in their order. Each is
+  // a dictionary with the base name of its profile, its name and its color.
+  static constexpr char kSpacesPref[] = "helium.spaces";
+  static constexpr char kProfileKey[] = "profile";
+  static constexpr char kNameKey[] = "name";
+  static constexpr char kColorKey[] = "color";
+
+  static void RegisterLocalStatePrefs(PrefRegistrySimple* registry);
 
   SpaceGroup(BrowserWindowInterface& browser, std::string id, int order = -1);
   SpaceGroup(const SpaceGroup&) = delete;
@@ -49,5 +59,10 @@ class SpaceGroup {
   int order_ = -1;
   ui::ScopedUnownedUserData<SpaceGroup> scoped_unowned_user_data_;
 };
+
+// Moves `space` to the place its order gives it among the spaces of its window,
+// as for a space that got its order after it joined the window. Defined with
+// the views of the window.
+void PlaceSpaceByOrder(BrowserWindowInterface* space);
 
 #endif  // CHROME_BROWSER_UI_SPACES_SPACE_GROUP_H_

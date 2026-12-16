@@ -8,6 +8,7 @@
 
 #include "base/uuid.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "components/prefs/pref_registry_simple.h"
 
 DEFINE_USER_DATA(SpaceGroup);
 
@@ -30,6 +31,12 @@ SpaceGroup* SpaceGroup::From(BrowserWindowInterface* browser) {
   return browser ? Get(browser->GetUnownedUserDataHost()) : nullptr;
 }
 
+// static
+void SpaceGroup::RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
+  registry->RegisterListPref(kSpacesPref);
+}
+
+// static
 std::string SpaceGroup::NewId() {
   return base::Uuid::GenerateRandomV4().AsLowercaseString();
 }

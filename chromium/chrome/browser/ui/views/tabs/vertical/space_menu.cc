@@ -1,0 +1,200 @@
+// Copyright 2026 The Helium Authors
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+#include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
+
+#include <memory>
+#include <vector>
+
+#include "base/functional/bind.h"
+#include "base/task/sequenced_task_runner.h"
+#include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/ui/browser_commands.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/views/frame/browser_spaces.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_header_view.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_theme_bubble.h"
+#include "chrome/grit/generated_resources.h"
+#include "ui/base/base_window.h"
+#include "ui/base/models/menu_separator_types.h"
+#include "ui/base/mojom/menu_source_type.mojom.h"
+#include "ui/views/controls/menu/menu_runner.h"
+#include "ui/views/view.h"
+#include "ui/views/widget/widget.h"
+
+namespace {
+
+enum Command {
+  kNewSpace,
+  kNewTab,
+  kRenameSpace,
+  kChangeColor,
+  kDeleteSpace,
+  kSpaceOptions,
+  kProfileMenu,
+  // The profiles of the profile menu follow, in its order.
+  kFirstProfile,
+};
+
+}  // namespace
+
+SpaceMenu::SpaceMenu(BrowserWindowInterface* space,
+                     views::View* anchor,
+                     Kind kind)
+    : space_(space->GetWeakPtr()), anchor_(anchor), kind_(kind) {
+  anchor_observation_.Observe(anchor_);
+}
+
+SpaceMenu::~SpaceMenu() = default;
+
+void SpaceMenu::OnViewRemovedFromWidget(views::View* view) {
+  theme_bubble_widget_.reset();
+}
+
+void SpaceMenu::OnViewIsDeleting(views::View* view) {
+  anchor_observation_.Reset();
+}
+
+void SpaceMenu::Run(const gfx::Rect& bounds,
+                    views::MenuAnchorPosition anchor_position,
+                    ui::mojom::MenuSourceType source_type) {
+  Build();
+  menu_runner_ = std::make_unique<views::MenuRunner>(
+      &menu_model_, views::MenuRunner::CONTEXT_MENU);
+  menu_runner_->RunMenuAt(anchor_->GetWidget(), nullptr, bounds,
+                          anchor_position, source_type);
+}
+
+void SpaceMenu::ShowThemeBubble() {
+  if (!space_) {
+    return;
+  }
+  // The old bubble goes before its widget.
+  theme_bubble_widget_.reset();
+  theme_bubble_ = std::make_unique<SpaceThemeBubble>(anchor_, space_.get());
+  theme_bubble_widget_ = theme_bubble_->Show(base::BindOnce(
+      [](std::unique_ptr<views::Widget>* widget) { widget->reset(); },
+      base::Unretained(&theme_bubble_widget_)));
+}
+
+void SpaceMenu::Build() {
+  menu_model_.Clear();
+  options_menu_model_.Clear();
+  profile_menu_model_.Clear();
+  profile_paths_.clear();
+
+  switch (kind_) {
+    case Kind::kSpace:
+      AddSpaceOptions(menu_model_);
+      break;
+    case Kind::kSidebar:
+      AddSpaceOptions(options_menu_model_);
+      menu_model_.AddSubMenuWithStringId(kSpaceOptions, IDS_SPACE_OPTIONS,
+                                         &options_menu_model_);
+      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
+      menu_model_.AddItemWithStringId(kNewSpace, IDS_NEW_SPACE);
+      menu_model_.AddItemWithStringId(kNewTab, IDS_NEW_TAB);
+      break;
+    case Kind::kNewItem:
+      menu_model_.AddItemWithStringId(kNewSpace, IDS_NEW_SPACE);
+      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
+      menu_model_.AddItemWithStringId(kNewTab, IDS_NEW_TAB);
+      break;
+    case Kind::kProfile:
+      AddProfiles(menu_model_);
+      break;
+  }
+}
+
+void SpaceMenu::AddSpaceOptions(ui::SimpleMenuModel& model) {
+  model.AddItemWithStringId(kRenameSpace, IDS_NAME_SPACE);
+  model.AddItemWithStringId(kChangeColor, IDS_CHANGE_SPACE_COLOR);
+  if (AddProfiles(profile_menu_model_)) {
+    model.AddSubMenuWithStringId(kProfileMenu, IDS_SPACE_PROFILE,
+                                 &profile_menu_model_);
+  }
+  model.AddSeparator(ui::NORMAL_SEPARATOR);
+  model.AddItemWithStringId(kDeleteSpace, IDS_CLOSE_SPACE);
+}
+
+bool SpaceMenu::AddProfiles(ui::SimpleMenuModel& model) {
+  const std::vector<ProfileAttributesEntry*> profiles =
+      g_browser_process->profile_manager()
+          ->GetProfileAttributesStorage()
+          .GetAllProfilesAttributesSortedByNameWithCheck();
+  if (profiles.size() < 2) {
+    return false;
+  }
+  for (ProfileAttributesEntry* profile : profiles) {
+    model.AddCheckItem(kFirstProfile + static_cast<int>(profile_paths_.size()),
+                       profile->GetName());
+    profile_paths_.push_back(profile->GetPath());
+  }
+  return true;
+}
+
+bool SpaceMenu::IsCommandIdEnabled(int command_id) const {
+  // The window always keeps one space.
+  return command_id != kDeleteSpace ||
+         (space_ && spaces::GetSpaces(space_.get()).size() > 1);
+}
+
+bool SpaceMenu::IsCommandIdChecked(int command_id) const {
+  const size_t profile_index = command_id - kFirstProfile;
+  return command_id >= kFirstProfile && space_ &&
+         profile_index < profile_paths_.size() &&
+         profile_paths_[profile_index] == space_->GetProfile()->GetPath();
+}
+
+void SpaceMenu::ExecuteCommand(int command_id, int event_flags) {
+  // The space may have closed while the menu was open.
+  if (!space_) {
+    return;
+  }
+
+  if (command_id >= kFirstProfile) {
+    const size_t profile_index = command_id - kFirstProfile;
+    if (profile_index < profile_paths_.size()) {
+      spaces::SetSpaceProfile(space_.get(), profile_paths_[profile_index]);
+    }
+    return;
+  }
+
+  switch (command_id) {
+    case kNewSpace:
+      spaces::NewSpace(space_.get());
+      return;
+    case kNewTab:
+      chrome::ExecuteCommand(space_.get(), IDC_NEW_TAB);
+      return;
+    case kDeleteSpace:
+      space_->GetWindow()->Close();
+      return;
+  }
+
+  // Renaming and the color belong to the space, so the space shows first.
+  spaces::ShowSpace(space_.get());
+  if (command_id == kRenameSpace) {
+    // The menu gives the focus back when it closes, so the rename starts
+    // after.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<BrowserWindowInterface> space) {
+                         if (space) {
+                           SpaceHeaderView::StartRenaming(space.get());
+                         }
+                       },
+                       space_));
+  } else if (command_id == kChangeColor &&
+             !SpaceHeaderView::ShowColorPicker(space_.get())) {
+    // Without a header, as in a collapsed tab strip, the picker opens at the
+    // anchor of the menu.
+    ShowThemeBubble();
+  }
+}

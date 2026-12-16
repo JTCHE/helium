@@ -11,6 +11,7 @@ source_set("space_group") {
   deps = [
     "//base",
     "//chrome/browser/ui/browser_window",
+    "//components/prefs",
   ]
 }
 

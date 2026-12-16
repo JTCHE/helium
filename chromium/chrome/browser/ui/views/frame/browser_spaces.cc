@@ -5,6 +5,7 @@
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 #include "base/files/file_path.h"
@@ -12,6 +13,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
@@ -31,7 +33,11 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
+#include "chrome/browser/ui/views/frame/space_config.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_header_view.h"
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+#include "chrome/grit/generated_resources.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "ui/base/models/image_model.h"
 
 namespace spaces {
@@ -77,7 +83,19 @@ void OpenSpace(base::WeakPtr<BrowserWindowInterface> browser,
   params.space_window_browser = browser.get();
   BrowserWindowInterface* const space = CreateBrowserWindow(std::move(params));
   chrome::NewTab(space, NewTabTypes::kNewTabCommand);
+  // A new space is named by its number, which stays when other spaces move.
+  WindowMetadataController::From(space)->SetWindowUserTitle(
+      base::UTF16ToUTF8(GetSpaceName(space)));
   space->GetWindow()->Show();
+  // The name of a new space waits in edit mode, once the space is laid out.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<BrowserWindowInterface> space) {
+                       if (space) {
+                         SpaceHeaderView::StartRenaming(space.get());
+                       }
+                     },
+                     space->GetWeakPtr()));
 }
 
 void SaveSpaceOrder(BrowserWidget* browser_widget) {
@@ -155,6 +173,7 @@ void MoveSpace(BrowserWindowInterface* space, size_t index) {
   }
   space_view->browser_widget()->MoveBrowserView(space_view, index);
   SaveSpaceOrder(space_view->browser_widget());
+  SaveSpaces(space);
 }
 
 void NewSpace(BrowserWindowInterface* browser) {
@@ -214,8 +233,11 @@ std::u16string GetSpaceName(BrowserWindowInterface* space) {
     return base::UTF8ToUTF16(user_title);
   }
 
-  ProfileAttributesEntry* const entry = GetProfileEntry(space);
-  return entry ? entry->GetName() : std::u16string();
+  // An unnamed space is named by its place in the window.
+  const std::vector<BrowserWindowInterface*> spaces = GetSpaces(space);
+  const size_t index = std::ranges::find(spaces, space) - spaces.begin();
+  return l10n_util::GetStringFUTF16(IDS_DEFAULT_SPACE_NAME,
+                                    base::NumberToString16(index + 1));
 }
 
 ui::ImageModel GetSpaceIcon(BrowserWindowInterface* space) {
@@ -229,3 +251,22 @@ ui::ImageModel GetSpaceIcon(BrowserWindowInterface* space) {
 }
 
 }  // namespace spaces
+
+void PlaceSpaceByOrder(BrowserWindowInterface* space) {
+  BrowserView* const space_view = BrowserView::GetBrowserViewForBrowser(space);
+  if (!space_view) {
+    return;
+  }
+  // A space without an order goes after the others.
+  const auto place = [](BrowserView* view) {
+    const int order = SpaceGroup::From(view->browser())->order();
+    return order < 0 ? std::numeric_limits<int>::max() : order;
+  };
+  size_t index = 0;
+  for (BrowserView* other : space_view->browser_widget()->GetBrowserViews()) {
+    if (other != space_view && place(other) <= place(space_view)) {
+      ++index;
+    }
+  }
+  space_view->browser_widget()->MoveBrowserView(space_view, index);
+}

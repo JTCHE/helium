@@ -59,8 +59,8 @@ std::vector<BrowserWindowInterface*> GetSpaces(BrowserWindowInterface* browser);
 // Shows `space` in its window.
 void ShowSpace(BrowserWindowInterface* space);
 
-// The name that stands for `space`: the name the user gave it, else the name
-// of its profile. The name of a space is the user title of its browser, see
+// The name that stands for `space`: the name the user gave it, else "Space"
+// and its number in the window. The name of a space is the user title of its browser, see
 // chrome::PromptToNameWindow().
 std::u16string GetSpaceName(BrowserWindowInterface* space);
 
