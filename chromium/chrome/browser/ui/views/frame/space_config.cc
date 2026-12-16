@@ -49,7 +49,7 @@ namespace {
 bool g_spaces_restored = false;
 bool g_restore_scheduled = false;
 
-// The window that gets the saved spaces at start.
+// A space of the window that gets the saved spaces at start and saves them.
 base::WeakPtr<BrowserWindowInterface>& SpacesWindow() {
   static base::NoDestructor<base::WeakPtr<BrowserWindowInterface>> window;
   return *window;
@@ -254,8 +254,17 @@ void SaveSpaces(BrowserWindowInterface* space) {
   if (!g_spaces_restored || !IsUserSpace(space) || IsClosing(space)) {
     return;
   }
+  // Only the window of the saved spaces saves; another window, as Ctrl+N
+  // opens, keeps its spaces to itself. A space of the window stands for it,
+  // and when that space is gone the next window that saves takes its place.
+  const std::vector<BrowserWindowInterface*> window_spaces = GetSpaces(space);
+  BrowserWindowInterface* const saved_window = SpacesWindow().get();
+  if (saved_window && !std::ranges::contains(window_spaces, saved_window)) {
+    return;
+  }
+  SpacesWindow() = space->GetWeakPtr();
   base::ListValue spaces;
-  for (BrowserWindowInterface* each : GetSpaces(space)) {
+  for (BrowserWindowInterface* each : window_spaces) {
     if (!IsUserSpace(each)) {
       continue;
     }

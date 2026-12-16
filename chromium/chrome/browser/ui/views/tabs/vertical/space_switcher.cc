@@ -13,6 +13,8 @@
 #include "base/functional/bind.h"
 #include "base/i18n/case_conversion.h"
 #include "base/i18n/rtl.h"
+#include "base/strings/string_util.h"
+#include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
@@ -24,15 +26,17 @@
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
-#include "chrome/browser/ui/views/tabs/vertical/top_container_button.h"
 #include "chrome/grit/generated_resources.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
-#include "ui/base/models/image_model.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
+#include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
+#include "ui/gfx/image/image_skia.h"
+#include "ui/gfx/paint_vector_icon.h"
+#include "ui/gfx/vector_icon_types.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/focus_ring.h"
@@ -51,40 +55,39 @@ void ShowSpace(base::WeakPtr<BrowserWindowInterface> space) {
   }
 }
 
-// The narrowest a space button gets when many spaces share the row. Its mark
-// still fits.
-constexpr int kMinimumButtonWidth = 18;
+// The chips of the bar sit in the bottom corner of the window, so their
+// corners are concentric with it.
+int GetChipRadius() {
+  return SpaceSwitcher::kWindowCornerRadius - SpaceSwitcher::kBarInset;
+}
+
+int GetBarButtonSize() {
+  return GetLayoutConstant(LayoutConstant::kVerticalTabStripCollapseButtonSize);
+}
+
+// Fills the chip of a button of the bar in `color_id`.
+void PaintChip(views::View* button, gfx::Canvas* canvas, ui::ColorId color_id) {
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  flags.setColor(button->GetColorProvider()->GetColor(color_id));
+  canvas->DrawRoundRect(button->GetLocalBounds(), GetChipRadius(), flags);
+}
+
 // The opacity of the mark of a space with a color that is not shown.
 constexpr SkAlpha kHiddenColorAlpha = 0x99;
 
-// The first letter of `name`. When another of `other_names` starts with the
-// same letter, the letter where the two first differ follows, so "Research"
-// and "Renders" show "Rs" and "Rn".
-std::u16string GetLetterMark(const std::u16string& name,
-                             const std::vector<std::u16string>& other_names) {
+// The mark of a space comes from its own name only, so it stays the same
+// when other spaces come and go: the first letter, then the number the name
+// ends with, if any ("Space 2" gives "S2", "Client 12" gives "C12").
+std::u16string GetMarkOfName(const std::u16string& name) {
   if (name.empty()) {
     return name;
   }
-  const std::u16string lower_name = base::i18n::ToLower(name);
-  size_t second = 0;
-  for (const std::u16string& other : other_names) {
-    const std::u16string lower_other = base::i18n::ToLower(other);
-    if (lower_other == lower_name || lower_other.empty() ||
-        lower_other[0] != lower_name[0]) {
-      continue;
-    }
-    size_t differ = 1;
-    while (differ < lower_name.size() && differ < lower_other.size() &&
-           lower_name[differ] == lower_other[differ]) {
-      ++differ;
-    }
-    second = std::max(second, differ);
+  size_t digits_start = name.size();
+  while (digits_start > 1 && base::IsAsciiDigit(name[digits_start - 1])) {
+    --digits_start;
   }
-  std::u16string mark = base::i18n::ToUpper(name.substr(0, 1));
-  if (second > 0 && second < name.size() && name[second] != u' ') {
-    mark += lower_name[second];
-  }
-  return mark;
+  return base::i18n::ToUpper(name.substr(0, 1)) + name.substr(digits_start);
 }
 
 // The mark of a space in the bar: the first letters of its name, in the color
@@ -103,7 +106,7 @@ class SpaceButton : public views::Button {
         selected_(selected) {
     views::FocusRing::Install(this);
     views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
-                                                  GetCornerRadius());
+                                                  GetChipRadius());
     UpdateName();
     // The dot and the chip take the new color of the space.
     theme_subscription_ = SpaceTheme::From(space)->RegisterChangedCallback(
@@ -122,16 +125,10 @@ class SpaceButton : public views::Button {
   }
 
  private:
-  static int GetCornerRadius() {
-    return GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius);
-  }
-
   // views::Button:
   gfx::Size CalculatePreferredSize(
       const views::SizeBounds& available_size) const override {
-    const int size =
-        GetLayoutConstant(LayoutConstant::kVerticalTabStripCollapseButtonSize);
-    return gfx::Size(switcher_->GetButtonWidth(), size);
+    return gfx::Size(GetBarButtonSize(), GetBarButtonSize());
   }
 
   bool OnMousePressed(const ui::MouseEvent& event) override {
@@ -171,18 +168,10 @@ class SpaceButton : public views::Button {
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
     const ui::ColorProvider* const color_provider = GetColorProvider();
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    if (selected_ || GetState() == STATE_HOVERED ||
-        GetState() == STATE_PRESSED) {
-      flags.setColor(color_provider->GetColor(
-          selected_ ? kColorTabBackgroundActiveFrameActive
-                    : kColorTabBackgroundInactiveHoverFrameActive));
-      // A square chip, also when many spaces make the button narrow.
-      gfx::Rect chip = GetLocalBounds();
-      const int side = std::min(chip.width(), chip.height());
-      chip.ClampToCenteredSize(gfx::Size(side, side));
-      canvas->DrawRoundRect(chip, GetCornerRadius(), flags);
+    if (selected_) {
+      PaintChip(this, canvas, kColorTabBackgroundActiveFrameActive);
+    } else if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
+      PaintChip(this, canvas, kColorTabBackgroundInactiveHoverFrameActive);
     }
 
     if (!space_) {
@@ -206,14 +195,7 @@ class SpaceButton : public views::Button {
   }
 
   std::u16string GetMark() const {
-    const std::u16string name = spaces::GetSpaceName(space_.get());
-    std::vector<std::u16string> other_names;
-    for (BrowserWindowInterface* other : spaces::GetSpaces(space_.get())) {
-      if (other != space_.get()) {
-        other_names.push_back(spaces::GetSpaceName(other));
-      }
-    }
-    return GetLetterMark(name, other_names);
+    return GetMarkOfName(spaces::GetSpaceName(space_.get()));
   }
 
   static const gfx::FontList& GetMarkFont() {
@@ -233,6 +215,49 @@ class SpaceButton : public views::Button {
 };
 
 BEGIN_METADATA(SpaceButton)
+END_METADATA
+
+// A button of the bar with an icon, as "+": the size, chip and spacing of the
+// space marks.
+class BarIconButton : public views::Button {
+  METADATA_HEADER(BarIconButton, views::Button)
+
+ public:
+  BarIconButton(const gfx::VectorIcon& icon, int name_id)
+      : icon_(icon) {
+    views::FocusRing::Install(this);
+    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
+                                                  GetChipRadius());
+    const std::u16string name = l10n_util::GetStringUTF16(name_id);
+    SetTooltipText(name);
+    GetViewAccessibility().SetName(name);
+  }
+
+ private:
+  // views::Button:
+  gfx::Size CalculatePreferredSize(
+      const views::SizeBounds& available_size) const override {
+    return gfx::Size(GetBarButtonSize(), GetBarButtonSize());
+  }
+
+  void PaintButtonContents(gfx::Canvas* canvas) override {
+    if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
+      PaintChip(this, canvas, kColorTabBackgroundInactiveHoverFrameActive);
+    }
+    const gfx::ImageSkia image = gfx::CreateVectorIcon(
+        *icon_, kIconSize,
+        GetColorProvider()->GetColor(kColorTabForegroundInactiveFrameActive));
+    canvas->DrawImageInt(image, (width() - image.width()) / 2,
+                         (height() - image.height()) / 2);
+  }
+
+  // As large as the letters of the marks.
+  static constexpr int kIconSize = 16;
+
+  const raw_ref<const gfx::VectorIcon> icon_;
+};
+
+BEGIN_METADATA(BarIconButton)
 END_METADATA
 
 }  // namespace
@@ -298,44 +323,50 @@ void SpaceSwitcher::UpdateNames() {
   }
 }
 
-int SpaceSwitcher::GetButtonWidth() const {
-  const int full_width =
-      GetLayoutConstant(LayoutConstant::kVerticalTabStripCollapseButtonSize);
-  return button_width_ > 0 ? button_width_ : full_width;
+void SpaceSwitcher::OnBoundsChanged(const gfx::Rect& previous_bounds) {
+  UpdateOverflow();
 }
 
-void SpaceSwitcher::OnBoundsChanged(const gfx::Rect& previous_bounds) {
-  // ponytail: below the minimum width the row is cut off; scroll it if people
-  // keep more than about ten spaces.
-  const int full_width =
-      GetLayoutConstant(LayoutConstant::kVerticalTabStripCollapseButtonSize);
-  int width_for_spaces = width();
-  if (!children().empty()) {
-    width_for_spaces -= children().back()->GetPreferredSize().width();
-  }
-  width_for_spaces -=
-      GetBetweenChildSpacing() * static_cast<int>(children().size());
-  int button_width = full_width;
-  if (GetOrientation() == views::BoxLayout::Orientation::kHorizontal &&
-      !spaces_.empty()) {
-    button_width = std::clamp(
-        width_for_spaces / static_cast<int>(spaces_.size()),
-        kMinimumButtonWidth, full_width);
-  }
-  if (button_width == button_width_) {
+void SpaceSwitcher::UpdateOverflow() {
+  if (!overflow_button_ || !new_space_button_) {
     return;
   }
-  button_width_ = button_width;
-  for (size_t i = 0; i < spaces_.size(); ++i) {
-    children()[i]->InvalidateLayout();
+  // In a row, the buttons keep their size; the spaces that do not fit are in
+  // the menu of the overflow button.
+  size_t shown_count = spaces_.size();
+  if (GetOrientation() == views::BoxLayout::Orientation::kHorizontal) {
+    const int spacing = GetBetweenChildSpacing();
+    const int pitch = GetBarButtonSize() + spacing;
+    const int room =
+        width() - new_space_button_->GetPreferredSize().width() - spacing;
+    if (static_cast<int>(spaces_.size()) * pitch > room) {
+      const int room_with_overflow =
+          room - overflow_button_->GetPreferredSize().width() - spacing;
+      shown_count = static_cast<size_t>(std::max(0, room_with_overflow / pitch));
+    }
   }
-  InvalidateLayout();
+  first_hidden_space_ = shown_count;
+  for (size_t i = 0; i < spaces_.size(); ++i) {
+    children()[i]->SetVisible(i < shown_count);
+  }
+  overflow_button_->SetVisible(shown_count < spaces_.size());
+}
+
+void SpaceSwitcher::ShowHiddenSpaces(views::View* button) {
+  menu_ = std::make_unique<SpaceMenu>(browser_.get(), button,
+                                      SpaceMenu::Kind::kHiddenSpaces);
+  menu_->set_first_hidden_space(first_hidden_space_);
+  menu_->Run(button->GetBoundsInScreen(),
+             views::MenuAnchorPosition::kBubbleTopRight,
+             ui::mojom::MenuSourceType::kMouse);
 }
 
 void SpaceSwitcher::UpdateButtons() {
   // The menu is anchored to a button that goes.
   menu_.reset();
   RemoveAllChildViews();
+  overflow_button_ = nullptr;
+  new_space_button_ = nullptr;
   spaces_.clear();
 
   // A single space has nothing to switch to; its header names it.
@@ -352,18 +383,24 @@ void SpaceSwitcher::UpdateButtons() {
     spaces_.push_back(space->GetWeakPtr());
   }
 
-  auto new_space_button = std::make_unique<TopContainerButton>();
+  auto overflow_button =
+      std::make_unique<BarIconButton>(kChevronRightIcon, IDS_MORE_SPACES);
+  overflow_button->SetCallback(base::BindRepeating(
+      [](SpaceSwitcher* switcher, views::View* button) {
+        switcher->ShowHiddenSpaces(button);
+      },
+      base::Unretained(this), base::Unretained(overflow_button.get())));
+  overflow_button_ = AddChildView(std::move(overflow_button));
+
+  auto new_space_button =
+      std::make_unique<BarIconButton>(kAddIcon, IDS_NEW_SPACE);
   new_space_button->SetCallback(base::BindRepeating(
       [](SpaceSwitcher* switcher, views::View* button) {
         switcher->ShowNewItemMenu(button);
       },
       base::Unretained(this), base::Unretained(new_space_button.get())));
-  new_space_button->UpdateIcon(ui::ImageModel::FromVectorIcon(kAddIcon));
-  const std::u16string new_space_name =
-      l10n_util::GetStringUTF16(IDS_NEW_SPACE);
-  new_space_button->SetTooltipText(new_space_name);
-  new_space_button->GetViewAccessibility().SetName(new_space_name);
-  AddChildView(std::move(new_space_button));
+  new_space_button_ = AddChildView(std::move(new_space_button));
+  UpdateOverflow();
 }
 
 void SpaceSwitcher::ScheduleUpdateButtons() {

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
+#include "build/build_config.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
@@ -31,6 +32,12 @@ class SpaceSwitcher : public views::BoxLayoutView,
   METADATA_HEADER(SpaceSwitcher, views::BoxLayoutView)
 
  public:
+  // The corner radius of a window: 8 on Windows 11.
+  // ponytail: one value per platform; read it from the system if it varies.
+  static constexpr int kWindowCornerRadius = BUILDFLAG(IS_MAC) ? 10 : 8;
+  // The gap from the bar to the side and the bottom of the window.
+  static constexpr int kBarInset = 4;
+
   explicit SpaceSwitcher(BrowserWindowInterface* browser);
   SpaceSwitcher(const SpaceSwitcher&) = delete;
   SpaceSwitcher& operator=(const SpaceSwitcher&) = delete;
@@ -48,9 +55,8 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // Shows the current names of the spaces in the marks and tooltips.
   void UpdateNames();
 
-  // The width of a space button: full, or narrower when many spaces share
-  // the row.
-  int GetButtonWidth() const;
+  // Opens the menu of the spaces that do not fit in the row, at `button`.
+  void ShowHiddenSpaces(views::View* button);
 
  private:
   // views::View:
@@ -72,14 +78,20 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // A closing space leaves the window after it tells observers, so the
   // buttons are made again once it has left.
   void ScheduleUpdateButtons();
+  // Shows the space buttons that fit in the row, and the overflow button
+  // when some do not.
+  void UpdateOverflow();
 
   const raw_ptr<BrowserWindowInterface> browser_;
 
   // The space of each dot, in the order of the dots.
   std::vector<base::WeakPtr<BrowserWindowInterface>> spaces_;
 
-  // Zero until the row is laid out, which means full width.
-  int button_width_ = 0;
+  // The buttons after the space buttons.
+  raw_ptr<views::View> overflow_button_ = nullptr;
+  raw_ptr<views::View> new_space_button_ = nullptr;
+  // The index of the first space that does not fit in the row.
+  size_t first_hidden_space_ = 0;
 
   // The open menu, of a space or of the new item button.
   std::unique_ptr<SpaceMenu> menu_;

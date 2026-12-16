@@ -47,6 +47,8 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
     kNewItem,
     // The profiles, to give the space another one.
     kProfile,
+    // The spaces from `first_hidden_space`, which do not fit in the bar.
+    kHiddenSpaces,
   };
 
   SpaceMenu(BrowserWindowInterface* space, views::View* anchor, Kind kind);
@@ -57,6 +59,8 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
   void Run(const gfx::Rect& bounds,
            views::MenuAnchorPosition anchor_position,
            ui::mojom::MenuSourceType source_type);
+
+  void set_first_hidden_space(size_t index) { first_hidden_space_ = index; }
 
   // Opens the color picker of the space at the anchor.
   void ShowThemeBubble();
@@ -90,6 +94,7 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
   ui::SimpleMenuModel profile_menu_model_{this};
   // The profiles the space can take, in the order of the profile menu.
   std::vector<base::FilePath> profile_paths_;
+  size_t first_hidden_space_ = 0;
   std::unique_ptr<views::MenuRunner> menu_runner_;
 
   // The widget goes before the bubble, which is its delegate.

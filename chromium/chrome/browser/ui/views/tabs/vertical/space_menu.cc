@@ -40,6 +40,8 @@ enum Command {
   kProfileMenu,
   // The profiles of the profile menu follow, in its order.
   kFirstProfile,
+  // The spaces of the window, by their index, for the hidden spaces menu.
+  kFirstSpace = 10000,
 };
 
 }  // namespace
@@ -121,6 +123,15 @@ void SpaceMenu::Build() {
     case Kind::kProfile:
       AddProfiles(menu_model_);
       break;
+    case Kind::kHiddenSpaces: {
+      const std::vector<BrowserWindowInterface*> spaces =
+          spaces::GetSpaces(space_.get());
+      for (size_t i = first_hidden_space_; i < spaces.size(); ++i) {
+        menu_model_.AddItem(kFirstSpace + static_cast<int>(i),
+                            spaces::GetSpaceName(spaces[i]));
+      }
+      break;
+    }
   }
 }
 
@@ -167,6 +178,16 @@ bool SpaceMenu::IsCommandIdChecked(int command_id) const {
 void SpaceMenu::ExecuteCommand(int command_id, int event_flags) {
   // The space may have closed while the menu was open.
   if (!space_) {
+    return;
+  }
+
+  if (command_id >= kFirstSpace) {
+    const std::vector<BrowserWindowInterface*> spaces =
+        spaces::GetSpaces(space_.get());
+    const size_t space_index = command_id - kFirstSpace;
+    if (space_index < spaces.size()) {
+      spaces::ShowSpace(spaces[space_index]);
+    }
     return;
   }
 
