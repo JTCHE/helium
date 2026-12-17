@@ -33,12 +33,16 @@
 #include "chrome/browser/ui/spaces/space_group.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
 #include "chrome/common/pref_names.h"
+#include "chrome/common/webui_url_constants.h"
 #include "components/prefs/pref_service.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/web_contents.h"
 
 namespace spaces {
 
@@ -102,6 +106,32 @@ bool IsClosing(BrowserWindowInterface* space) {
   }
   BrowserView* const space_view = BrowserView::GetBrowserViewForBrowser(space);
   return !space_view || space_view->browser_widget()->closing_all_spaces();
+}
+
+// The spaces that the restore opened with a new tab because their session was
+// not back. A session that the user brings back later, as after a crash, takes
+// their place.
+std::vector<base::WeakPtr<BrowserWindowInterface>>& StandInSpaces() {
+  static base::NoDestructor<std::vector<base::WeakPtr<BrowserWindowInterface>>>
+      stand_in_spaces;
+  return *stand_in_spaces;
+}
+
+// Whether the space holds only the new tab it opened with.
+bool IsUntouched(BrowserWindowInterface* space) {
+  TabStripModel* const tab_strip = space->GetTabStripModel();
+  if (!tab_strip || tab_strip->count() != 1) {
+    return false;
+  }
+  content::WebContents* const contents = tab_strip->GetWebContentsAt(0);
+  return contents->GetController().GetEntryCount() <= 1 &&
+         contents->GetURL() == chrome::ChromeUINewTabURLAsGURL();
+}
+
+void CloseIfUntouched(base::WeakPtr<BrowserWindowInterface> space) {
+  if (space && IsUntouched(space.get())) {
+    space->GetWindow()->Close();
+  }
 }
 
 void ApplySavedSpace(BrowserWindowInterface* space,
@@ -181,6 +211,7 @@ void OpenSavedSpace(base::WeakPtr<BrowserWindowInterface> browser,
         CreateBrowserWindow(std::move(params));
     chrome::NewTab(space, NewTabTypes::kNewTabCommand);
     ApplySavedSpace(space, saved);
+    StandInSpaces().push_back(space->GetWeakPtr());
     space->GetWindow()->Show();
   }
   std::move(done).Run();
@@ -260,8 +291,10 @@ void SaveSpaces(BrowserWindowInterface* space) {
   // opens, keeps its spaces to itself. A space of the window stands for it,
   // and when that space is gone the next window that saves takes its place.
   const std::vector<BrowserWindowInterface*> window_spaces = GetSpaces(space);
+  // A space that was deleted is in no window any more, so it stands for none.
   BrowserWindowInterface* const saved_window = SpacesWindow().get();
-  if (saved_window && !std::ranges::contains(window_spaces, saved_window)) {
+  if (saved_window && !std::ranges::contains(window_spaces, saved_window) &&
+      std::ranges::contains(GetSpaces(saved_window), saved_window)) {
     return;
   }
   SpacesWindow() = space->GetWeakPtr();
@@ -299,6 +332,30 @@ void ScheduleRestoreSpaces(BrowserWindowInterface* space) {
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE, base::BindOnce(&RestoreSpaces, space->GetWeakPtr()),
       kRestoreDelay);
+}
+
+void ReplaceStandInSpace(BrowserWindowInterface* space,
+                         BrowserWindowInterface* window) {
+  if (!IsUserSpace(space)) {
+    return;
+  }
+  const std::string profile_name = GetProfileName(space);
+  // `space` has no window yet: it joins the one of `window`.
+  const std::vector<BrowserWindowInterface*> window_spaces = GetSpaces(window);
+  for (base::WeakPtr<BrowserWindowInterface>& stand_in : StandInSpaces()) {
+    BrowserWindowInterface* const candidate = stand_in.get();
+    if (!candidate || candidate == space ||
+        !std::ranges::contains(window_spaces, candidate) ||
+        GetProfileName(candidate) != profile_name ||
+        !IsUntouched(candidate)) {
+      continue;
+    }
+    stand_in.reset();
+    // The space closes once the browser that takes its place is made.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&CloseIfUntouched, candidate->GetWeakPtr()));
+    return;
+  }
 }
 
 BrowserWindowInterface* FindSavedSpacesWindow(BrowserWindowInterface* space) {

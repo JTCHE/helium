@@ -6,6 +6,7 @@
 #define CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_VERTICAL_NEW_TAB_BUTTON_H_
 
 #include "chrome/browser/ui/views/tabs/shared/new_tab_button.h"
+#include "base/memory/raw_ptr.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 
 class BrowserWindowInterface;
@@ -17,6 +18,12 @@ class VerticalNewTabButton : public shared::NewTabButton {
  public:
   explicit VerticalNewTabButton(BrowserWindowInterface* browser);
   ~VerticalNewTabButton() override;
+
+ private:
+  // shared::NewTabButton:
+  void NotifyClick(const ui::Event& event) override;
+
+  raw_ptr<BrowserWindowInterface> browser_;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_VERTICAL_NEW_TAB_BUTTON_H_

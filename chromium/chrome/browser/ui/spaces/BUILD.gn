@@ -31,3 +31,10 @@ source_set("space_theme") {
     "//ui/color",
   ]
 }
+
+source_set("command_bar_state") {
+  sources = [
+    "command_bar_state.cc",
+    "command_bar_state.h",
+  ]
+}

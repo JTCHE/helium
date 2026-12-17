@@ -6,6 +6,8 @@
 
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/layout_constants.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/command_bar_view.h"  // nogncheck
 #include "chrome/grit/generated_resources.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -22,7 +24,8 @@ VerticalNewTabButton::VerticalNewTabButton(BrowserWindowInterface* browser)
     : shared::NewTabButton(
           browser,
           GetLayoutConstant(LayoutConstant::kVerticalTabStripNewTabButtonSize),
-          kIconSize) {
+          kIconSize),
+      browser_(browser) {
   SetCornerRadius(GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
   SetForegroundColorId(kColorToolbarButtonIconDisabled);
   SetHorizontalAlignment(gfx::HorizontalAlignment::ALIGN_LEFT);
@@ -39,6 +42,17 @@ VerticalNewTabButton::VerticalNewTabButton(BrowserWindowInterface* browser)
 }
 
 VerticalNewTabButton::~VerticalNewTabButton() = default;
+
+void VerticalNewTabButton::NotifyClick(const ui::Event& event) {
+  // The new tab opens in the command bar, and exists once the user picks a
+  // page.
+  if (BrowserView* const browser_view =
+          BrowserView::GetBrowserViewForBrowser(browser_);
+      browser_view && CommandBarView::Open(browser_view, /*for_new_tab=*/true)) {
+    return;
+  }
+  shared::NewTabButton::NotifyClick(event);
+}
 
 BEGIN_METADATA(VerticalNewTabButton)
 END_METADATA

@@ -70,7 +70,8 @@ void SpaceMenu::Run(const gfx::Rect& bounds,
                     ui::mojom::MenuSourceType source_type) {
   Build();
   menu_runner_ = std::make_unique<views::MenuRunner>(
-      &menu_model_, views::MenuRunner::CONTEXT_MENU);
+      &menu_model_,
+      views::MenuRunner::CONTEXT_MENU | views::MenuRunner::HAS_MNEMONICS);
   menu_runner_->RunMenuAt(anchor_->GetWidget(), nullptr, bounds,
                           anchor_position, source_type);
 }

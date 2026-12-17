@@ -212,7 +212,7 @@ std::vector<BrowserWindowInterface*> GetSpaces(
   std::vector<BrowserWindowInterface*> spaces;
   BrowserView* const browser_view =
       BrowserView::GetBrowserViewForBrowser(browser);
-  if (!browser_view) {
+  if (!browser_view || !browser_view->browser_widget()) {
     return spaces;
   }
 

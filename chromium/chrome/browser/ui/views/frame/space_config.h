@@ -24,6 +24,13 @@ void SaveSpaces(BrowserWindowInterface* space);
 // the first call at startup does something.
 void ScheduleRestoreSpaces(BrowserWindowInterface* space);
 
+// Closes a space that the restore opened with only a new tab for a session
+// that was not back, when `space`, a space of its profile from that session,
+// joins its window, the window of `window`, later: as the session that the
+// user restores after a crash does.
+void ReplaceStandInSpace(BrowserWindowInterface* space,
+                         BrowserWindowInterface* window);
+
 // While the saved spaces come back at start, returns the window that a
 // browser the session brings back joins as a space: the window that gets the
 // saved spaces, if they hold more spaces of its profile. Otherwise null.

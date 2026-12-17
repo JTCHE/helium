@@ -35,6 +35,10 @@ class SpaceGroup {
   static constexpr char kColorKey[] = "color";
   static constexpr char kIconKey[] = "icon";
 
+  // The Local State dictionary of the prefs that every profile shares, by
+  // pref name. See spaces::WatchAppWidePrefs().
+  static constexpr char kAppWidePrefsPref[] = "helium.app_wide_prefs";
+
   static void RegisterLocalStatePrefs(PrefRegistrySimple* registry);
 
   SpaceGroup(BrowserWindowInterface& browser, std::string id, int order = -1);

@@ -117,6 +117,10 @@ BrowserShortcutService::BrowserShortcutService(PrefService* prefs)
   pref_change_registrar_.Add(::prefs::kHeliumLayout, on_label_pref_changed);
   pref_change_registrar_.Add(::prefs::kVerticalCollapseShortcut,
                              on_label_pref_changed);
+  // The shortcuts are shared by every profile, so another profile may change
+  // them.
+  pref_change_registrar_.Add(prefs::kCustomAccelerators,
+                             on_label_pref_changed);
 
   LoadFromPrefs();
   RebuildCommandCache();

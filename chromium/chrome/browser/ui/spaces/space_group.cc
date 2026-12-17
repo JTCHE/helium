@@ -34,6 +34,7 @@ SpaceGroup* SpaceGroup::From(BrowserWindowInterface* browser) {
 // static
 void SpaceGroup::RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSpacesPref);
+  registry->RegisterDictionaryPref(kAppWidePrefsPref);
 }
 
 // static
