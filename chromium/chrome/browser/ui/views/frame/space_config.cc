@@ -59,6 +59,35 @@ base::WeakPtr<BrowserWindowInterface>& SpacesWindow() {
   return *window;
 }
 
+// Every space of that window at its last save, so the window stays known when
+// the one space above closes or a restore replaces it.
+std::vector<base::WeakPtr<BrowserWindowInterface>>& SavedWindowSpaces() {
+  static base::NoDestructor<std::vector<base::WeakPtr<BrowserWindowInterface>>>
+      spaces;
+  return *spaces;
+}
+
+// A space that was deleted is in no window any more, so it stands for none.
+bool IsInItsWindow(BrowserWindowInterface* space) {
+  return space && std::ranges::contains(GetSpaces(space), space);
+}
+
+// A live space of the window of the saved spaces, or null once that window
+// closed.
+BrowserWindowInterface* LiveSpacesWindow() {
+  if (IsInItsWindow(SpacesWindow().get())) {
+    return SpacesWindow().get();
+  }
+  for (const base::WeakPtr<BrowserWindowInterface>& each :
+       SavedWindowSpaces()) {
+    if (IsInItsWindow(each.get())) {
+      SpacesWindow() = each;
+      return each.get();
+    }
+  }
+  return nullptr;
+}
+
 // How long the restore waits for the sessions of the profiles.
 constexpr base::TimeDelta kRestoreDelay = base::Milliseconds(500);
 // The longest the restore waits for the profiles that startup opens.
@@ -291,13 +320,25 @@ void SaveSpaces(BrowserWindowInterface* space) {
   // opens, keeps its spaces to itself. A space of the window stands for it,
   // and when that space is gone the next window that saves takes its place.
   const std::vector<BrowserWindowInterface*> window_spaces = GetSpaces(space);
-  // A space that was deleted is in no window any more, so it stands for none.
-  BrowserWindowInterface* const saved_window = SpacesWindow().get();
-  if (saved_window && !std::ranges::contains(window_spaces, saved_window) &&
-      std::ranges::contains(GetSpaces(saved_window), saved_window)) {
+  BrowserWindowInterface* const saved_window = LiveSpacesWindow();
+  if (saved_window && !std::ranges::contains(window_spaces, saved_window)) {
     return;
   }
+  if (!saved_window) {
+    // The window of the saved spaces closed. Another window takes them over
+    // only with as many spaces, so that a lone Ctrl+N window cannot wipe them.
+    const size_t user_space_count =
+        std::ranges::count_if(window_spaces, &IsUserSpace);
+    if (user_space_count <
+        GetLocalState()->GetList(SpaceGroup::kSpacesPref).size()) {
+      return;
+    }
+  }
   SpacesWindow() = space->GetWeakPtr();
+  SavedWindowSpaces().clear();
+  for (BrowserWindowInterface* each : window_spaces) {
+    SavedWindowSpaces().push_back(each->GetWeakPtr());
+  }
   base::ListValue spaces;
   for (BrowserWindowInterface* each : window_spaces) {
     if (!IsUserSpace(each)) {
@@ -315,8 +356,8 @@ void SaveSpaces(BrowserWindowInterface* space) {
   if (local_state->GetList(SpaceGroup::kSpacesPref) == spaces) {
     return;
   }
-  // ponytail: the last window that changes saves its spaces; spaces in other
-  // windows need a list per window.
+  // ponytail: one window owns the saved spaces; spaces in other windows need a
+  // list per window.
   local_state->SetList(SpaceGroup::kSpacesPref, std::move(spaces));
   // The spaces are written now, so that a crash right after keeps them.
   local_state->CommitPendingWrite();
@@ -358,13 +399,32 @@ void ReplaceStandInSpace(BrowserWindowInterface* space,
   }
 }
 
-BrowserWindowInterface* FindSavedSpacesWindow(BrowserWindowInterface* space) {
-  BrowserWindowInterface* const window = SpacesWindow().get();
-  if (g_spaces_restored || !window || window == space || !IsUserSpace(space)) {
+BrowserWindowInterface* FindSavedSpacesWindow(BrowserWindowInterface* space,
+                                              bool restored) {
+  BrowserWindowInterface* const window = LiveSpacesWindow();
+  if (!window || window == space || !IsUserSpace(space)) {
+    return nullptr;
+  }
+  const std::string profile_name = GetProfileName(space);
+  // A session that comes back under another window, or after the restore,
+  // takes the place of the stand-in of its profile.
+  if (restored) {
+    const std::vector<BrowserWindowInterface*> window_spaces =
+        GetSpaces(window);
+    for (const base::WeakPtr<BrowserWindowInterface>& stand_in :
+         StandInSpaces()) {
+      BrowserWindowInterface* const candidate = stand_in.get();
+      if (candidate && std::ranges::contains(window_spaces, candidate) &&
+          GetProfileName(candidate) == profile_name &&
+          IsUntouched(candidate)) {
+        return window;
+      }
+    }
+  }
+  if (g_spaces_restored) {
     return nullptr;
   }
   // The window takes as many spaces of the profile as were saved.
-  const std::string profile_name = GetProfileName(space);
   int wanted = 0;
   for (const base::Value& entry :
        GetLocalState()->GetList(SpaceGroup::kSpacesPref)) {

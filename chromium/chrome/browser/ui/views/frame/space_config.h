@@ -31,10 +31,12 @@ void ScheduleRestoreSpaces(BrowserWindowInterface* space);
 void ReplaceStandInSpace(BrowserWindowInterface* space,
                          BrowserWindowInterface* window);
 
-// While the saved spaces come back at start, returns the window that a
-// browser the session brings back joins as a space: the window that gets the
-// saved spaces, if they hold more spaces of its profile. Otherwise null.
-BrowserWindowInterface* FindSavedSpacesWindow(BrowserWindowInterface* space);
+// Returns the window of the saved spaces that `space` joins, or null. While the
+// saved spaces come back at start, a browser joins if they hold more spaces of
+// its profile. A `restored` browser whose own window is gone also joins later,
+// in place of the stand-in of its profile.
+BrowserWindowInterface* FindSavedSpacesWindow(BrowserWindowInterface* space,
+                                              bool restored);
 
 }  // namespace spaces
 
