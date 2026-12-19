@@ -1,0 +1,329 @@
+## Apple
+About This Mac
+System Information
+---  (disabled)
+System Settings…
+App Store
+---  (disabled)
+Recent Items
+  Applications  (disabled)
+  Arc
+  Show “Arc” in Finder
+  ClipBook
+  Show “ClipBook” in Finder
+  Maps
+  Show “Maps” in Finder
+  Messages
+  Show “Messages” in Finder
+  NodebookMD
+  Show “NodebookMD” in Finder
+  NodebookMD
+  Show “NodebookMD” in Finder
+  NodebookMD
+  Show “NodebookMD” in Finder
+  Phone
+  Show “Phone” in Finder
+  Terminal
+  Show “Terminal” in Finder
+  Xcode
+  Show “Xcode” in Finder
+  ---  (disabled)
+  Documents  (disabled)
+  houdini-mcp
+  Show “houdini-mcp” in Finder
+  HoudiniMD
+  Show “HoudiniMD” in Finder
+  nutri-snap
+  Show “nutri-snap” in Finder
+  portfolio-2025
+  Show “portfolio-2025” in Finder
+  ps5-deal
+  Show “ps5-deal” in Finder
+  sim-build.command
+  Show “sim-build.command” in Finder
+  socket-signout-test.command
+  Show “socket-signout-test.command” in Finder
+  stream-build.command
+  Show “stream-build.command” in Finder
+  stream-test.command
+  Show “stream-test.command” in Finder
+  ui-send-test.command
+  Show “ui-send-test.command” in Finder
+  ---  (disabled)
+  Servers  (disabled)
+  Macintosh HD
+  PC
+  Users
+  ---  (disabled)
+  Clear Menu
+---  (disabled)
+Force Quit…  [mods=2 key=⎋]   => Cmd+Opt+⎋
+Force Quit Arc  [mods=3 key=⎋]   => Cmd+Opt+Shift+⎋
+---  (disabled)
+Sleep
+Restart…
+Restart
+Shut Down…
+Shut Down
+---  (disabled)
+Lock Screen  [mods=4 key=Q]   => Cmd+Ctrl+Q
+Log Out John Chedeville…  [mods=1 key=Q]   => Cmd+Shift+Q
+Log Out John Chedeville  [mods=3 key=Q]   => Cmd+Opt+Shift+Q
+---  (disabled)
+## Arc
+About Arc
+---  (disabled)
+Settings…  [mods=0 key=,]   => Cmd+,
+Share Arc
+Set as Default Browser  [mods=0 key=♡]  (disabled)  (mark ✓)   => Cmd+♡
+---  (disabled)
+Import from Another Browser…
+Export Data…
+Update Available…, 1 update
+---  (disabled)
+Services
+  Activity Monitor
+  Allocations & Leaks
+  File Activity
+  System Trace
+  Time Profile Active Application
+  Time Profile App Under Mouse
+  Time Profile Entire System
+  Toggle Instruments Recording
+  desk on
+  Reminders to CSV
+  Services Settings…
+Privacy Policy
+---  (disabled)
+Hide Arc  [mods=0 key=H]   => Cmd+H
+Hide Other Windows  [mods=2 key=H]   => Cmd+Opt+H
+Show All
+---  (disabled)
+Sign Out
+---  (disabled)
+Quit Arc  [mods=0 key=Q]   => Cmd+Q
+## File
+New Tab…  [mods=0 key=T]   => Cmd+T
+New Window  [mods=0 key=N]   => Cmd+N
+Blank Window  [mods=4 key=N]   => Cmd+Ctrl+N
+New Incognito Window  [mods=1 key=N]   => Cmd+Shift+N
+New Little Arc Window  [mods=2 key=N]   => Cmd+Opt+N
+Restore Last Closed Tab  [mods=1 key=T]   => Cmd+Shift+T
+---  (disabled)
+Open Command Bar  [mods=0 key=L]   => Cmd+L
+---  (disabled)
+New Profile
+New Easel  [mods=13 key=E]   => Ctrl+Shift+E
+---  (disabled)
+Close Window  [mods=1 key=W]   => Cmd+Shift+W
+---  (disabled)
+Share…
+Capture…  [mods=1 key=É]  (disabled)   => Cmd+Shift+É
+Capture Full Page  (disabled)
+Capture in Portrait Mode  (disabled)
+Save Page As  [mods=1 key=S]  (disabled)   => Cmd+Shift+S
+Print  [mods=0 key=P]  (disabled)   => Cmd+P
+## Edit
+Undo Archive Tab  [mods=0 key=Z]   => Cmd+Z
+Redo  [mods=1 key=Z]  (disabled)   => Cmd+Shift+Z
+---  (disabled)
+Cut  [mods=0 key=X]  (disabled)   => Cmd+X
+Copy  [mods=0 key=C]   => Cmd+C
+Copy URL  [mods=1 key=C]   => Cmd+Shift+C
+Copy URL as Markdown  [mods=3 key=C]   => Cmd+Opt+Shift+C
+Copy URL as Quote  [mods=5 key=C]  (disabled)   => Cmd+Ctrl+Shift+C
+Paste  [mods=0 key=V]  (disabled)   => Cmd+V
+Paste and Match Style  [mods=1 key=V]  (disabled)   => Cmd+Shift+V
+Delete  (disabled)
+Select All  [mods=0 key=A]  (disabled)   => Cmd+A
+---  (disabled)
+Find
+  Find…  [mods=0 key=F]  (disabled)   => Cmd+F
+  Find and Replace  [mods=2 key=F]  (disabled)   => Cmd+Opt+F
+  Find Next  [mods=0 key=G]  (disabled)   => Cmd+G
+  Find Previous  [mods=1 key=G]  (disabled)   => Cmd+Shift+G
+  Use Selection to Find  (disabled)
+  Jump to Selection  [mods=0 key=J]  (disabled)   => Cmd+J
+---  (disabled)
+Spelling and Grammar
+  Show Spelling and Grammar  [mods=0 key=°]   => Cmd+°
+  Check Document Now  [mods=0 key=)]  (disabled)   => Cmd+)
+  ---  (disabled)
+  Check Spelling While Typing  (disabled)
+  Check Grammar With Spelling  (disabled)
+  Correct Spelling Automatically  (disabled)
+Substitutions
+  Show Substitutions  (disabled)
+  ---  (disabled)
+  Smart Copy/Paste  (disabled)
+  Smart Quotes  (disabled)
+  Smart Dashes  (disabled)
+  Smart Links  (disabled)
+  Data Detectors  (disabled)
+  Text Replacement  (disabled)
+Transformations
+  Make Upper Case  (disabled)
+  Make Lower Case  (disabled)
+  Capitalize  (disabled)
+Speech
+  Start Speaking  (disabled)
+  Stop Speaking  (disabled)
+Format
+  Font
+    Bold  [mods=0 key=B]  (disabled)   => Cmd+B
+    Italic  [mods=0 key=I]  (disabled)   => Cmd+I
+    Underline  [mods=0 key=U]  (disabled)   => Cmd+U
+---  (disabled)
+AutoFill
+  Contact…  (disabled)
+  Passwords…  (disabled)
+  Credit Card…  (disabled)
+Start Dictation  [mods=8 key=🎤]  (disabled)   => 🎤
+Emoji & Symbols  [mods=8 key=🌐]   => 🌐
+## View
+Appearance
+  Websites, Easels, and Notes will use:  (disabled)
+  Automatic  (mark ✓)
+  Light
+  Dark
+---  (disabled)
+Show Sidebar  [mods=12 key=S]   => Ctrl+S
+Show Toolbar  [mods=1 key=D]   => Cmd+Shift+D
+Collapse Pinned Tabs
+---  (disabled)
+Stop Loading  [mods=0 key=;]  (disabled)   => Cmd+;
+Refresh the Page  [mods=0 key=R]  (disabled)   => Cmd+R
+Force Refresh the Page  [mods=1 key=R]   => Cmd+Shift+R
+---  (disabled)
+Add Split View  [mods=13 key==]  (disabled)   => Ctrl+Shift+=
+Close this Split Pane  [mods=13 key=-]  (disabled)   => Ctrl+Shift+-
+Separate Page from Split View  (disabled)
+Expand Current Split  (disabled)
+---  (disabled)
+Zoom to Actual Size  [mods=0 key=À]  (disabled)   => Cmd+À
+Zoom In  [mods=0 key=+]   => Cmd++
+Zoom Out  [mods=0 key=-]   => Cmd+-
+---  (disabled)
+Cast  (disabled)
+---  (disabled)
+Developer
+  View Source  [mods=2 key=U]  (disabled)   => Cmd+Opt+U
+  Developer Tools  [mods=2 key=I]  (disabled)   => Cmd+Opt+I
+  Inspect Elements  [mods=2 key=C]  (disabled)   => Cmd+Opt+C
+  JavaScript Console  [mods=2 key=J]  (disabled)   => Cmd+Opt+J
+  Network Inspector  (disabled)
+  Allow JavaScript from Apple Events  (disabled)
+---  (disabled)
+Enter Full Screen  [mods=4 key=F]   => Cmd+Ctrl+F
+## Spaces
+New Space…
+Edit Theme…
+Rename Space
+Change Profile
+---  (disabled)
+Next Space  [mods=2 key=→]   => Cmd+Opt+→
+Previous Space  [mods=2 key=←]   => Cmd+Opt+←
+---  (disabled)
+Perso  [mods=12 key=&]  (mark ✓)   => Ctrl+&
+dev  [mods=12 key=É]   => Ctrl+É
+school  [mods=12 key="]   => Ctrl+"
+---  (disabled)
+Manage Spaces…
+## Tabs
+New Tab…  [mods=0 key=T]   => Cmd+T
+Pin/Unpin Tab  [mods=10 key=D]  (disabled)   => Opt+D
+New Folder…
+---  (disabled)
+Next Tab  [mods=2 key=↓]   => Cmd+Opt+↓
+Previous Tab  [mods=2 key=↑]   => Cmd+Opt+↑
+Reveal Tab in Sidebar  (disabled)
+---  (disabled)
+  Item 1  (disabled)
+  Item 2  (disabled)
+  Item 3  (disabled)
+Clear Today  [mods=1 key=K]  (disabled)   => Cmd+Shift+K
+Reset all tabs in this Space  (disabled)
+## Archive
+Go Back  [mods=0 key=^]  (disabled)   => Cmd+^
+Go Forward  [mods=0 key=$]  (disabled)   => Cmd+$
+---  (disabled)
+View History  [mods=0 key=Y]   => Cmd+Y
+View Archive…
+Clear Archive
+## Extensions
+HLS Downloader
+Open Graph Checker
+React Scan
+SponsorBlock for YouTube - Skip Sponsorships
+Tampermonkey
+Transpose: pitch ▸ speed ▸ loop
+Urban VPN Proxy
+Webpage to Markdown
+distracted
+iCloud Passwords
+uBlock Origin Lite
+---  (disabled)
+Add Extension…
+Manage Extensions…
+## Window
+Stay On Top
+Minimize Window  [mods=0 key=M]   => Cmd+M
+Minimise All  [mods=2 key=M]   => Cmd+Opt+M
+Zoom
+Zoom All
+Fill  [mods=28 key=F]   => Ctrl+F
+Centre  [mods=28 key=C]   => Ctrl+C
+---  (disabled)
+Move & Resize
+  Halves  (disabled)
+  Left
+  Right
+  Top
+  Bottom
+  ---  (disabled)
+  Quarters  (disabled)
+  Top Left
+  Top Right
+  Bottom Left
+  Bottom Right
+  ---  (disabled)
+  Arrange  (disabled)
+  Left & Right
+  Left & Quarters
+  Right & Left
+  Right & Quarters
+  Top & Bottom
+  Top & Quarters
+  Bottom & Top
+  Bottom & Quarters
+  Quarters  (disabled)
+  ---  (disabled)
+  Return to Previous Size  [mods=28 key=R]  (disabled)   => Ctrl+R
+Full-Screen Tile
+  Left of Screen
+  Right of Screen
+---  (disabled)
+Open Library…  [mods=1 key=L]   => Cmd+Shift+L
+View Downloads…  [mods=1 key=J]   => Cmd+Shift+J
+View Easels…
+View Media…
+View Boosts…
+---  (disabled)
+Bring All to Front
+Arrange in Front
+Remove Window from Set  (disabled)
+---  (disabled)
+Perso  (mark ✓)
+## Help
+Getting Started
+Essential Keyboard Shortcuts
+Contact the Team
+Visit Help Center
+Restore Data
+Export Arc Notes
+---  (disabled)
+Troubleshooting
+  Open Task Manager
+  ---  (disabled)
+  Reveal Arc Data
+  Copy Arc Info

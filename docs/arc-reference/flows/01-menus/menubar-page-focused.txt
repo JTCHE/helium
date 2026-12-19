@@ -1,0 +1,333 @@
+## Apple
+About This Mac
+System Information
+---  (disabled)
+System Settings…
+App Store
+---  (disabled)
+Recent Items
+  Applications  (disabled)
+  Arc
+  Show “Arc” in Finder
+  ClipBook
+  Show “ClipBook” in Finder
+  Maps
+  Show “Maps” in Finder
+  Messages
+  Show “Messages” in Finder
+  NodebookMD
+  Show “NodebookMD” in Finder
+  NodebookMD
+  Show “NodebookMD” in Finder
+  NodebookMD
+  Show “NodebookMD” in Finder
+  Phone
+  Show “Phone” in Finder
+  Terminal
+  Show “Terminal” in Finder
+  Xcode
+  Show “Xcode” in Finder
+  ---  (disabled)
+  Documents  (disabled)
+  houdini-mcp
+  Show “houdini-mcp” in Finder
+  HoudiniMD
+  Show “HoudiniMD” in Finder
+  nutri-snap
+  Show “nutri-snap” in Finder
+  portfolio-2025
+  Show “portfolio-2025” in Finder
+  ps5-deal
+  Show “ps5-deal” in Finder
+  sim-build.command
+  Show “sim-build.command” in Finder
+  socket-signout-test.command
+  Show “socket-signout-test.command” in Finder
+  stream-build.command
+  Show “stream-build.command” in Finder
+  stream-test.command
+  Show “stream-test.command” in Finder
+  ui-send-test.command
+  Show “ui-send-test.command” in Finder
+  ---  (disabled)
+  Servers  (disabled)
+  Macintosh HD
+  PC
+  Users
+  ---  (disabled)
+  Clear Menu
+---  (disabled)
+Force Quit…  [mods=2 key=⎋]
+Force Quit Arc  [mods=3 key=⎋]
+---  (disabled)
+Sleep
+Restart…
+Restart
+Shut Down…
+Shut Down
+---  (disabled)
+Lock Screen  [mods=4 key=Q]
+Log Out John Chedeville…  [mods=1 key=Q]
+Log Out John Chedeville  [mods=3 key=Q]
+---  (disabled)
+## Arc
+About Arc
+---  (disabled)
+Settings…  [mods=0 key=,]
+Share Arc
+Set as Default Browser  [mods=0 key=♡]  (disabled)  (mark ✓)
+---  (disabled)
+Import from Another Browser…
+Export Data…
+Update Available…, 1 update
+---  (disabled)
+Services
+  Activity Monitor
+  Allocations & Leaks
+  File Activity
+  System Trace
+  Time Profile Active Application
+  Time Profile App Under Mouse
+  Time Profile Entire System
+  Toggle Instruments Recording
+  desk on
+  Reminders to CSV
+  Services Settings…
+Privacy Policy
+---  (disabled)
+Hide Arc  [mods=0 key=H]
+Hide Other Windows  [mods=2 key=H]
+Show All
+---  (disabled)
+Sign Out
+---  (disabled)
+Quit Arc  [mods=0 key=Q]
+## File
+New Tab…  [mods=0 key=T]
+New Window  [mods=0 key=N]
+Blank Window  [mods=4 key=N]
+New Incognito Window  [mods=1 key=N]
+New Little Arc Window  [mods=2 key=N]
+Restore Last Closed Tab  [mods=1 key=T]
+---  (disabled)
+Open Command Bar  [mods=0 key=L]
+---  (disabled)
+New Profile
+New Easel  [mods=13 key=E]
+---  (disabled)
+Close Window  [mods=1 key=W]
+Close Tab  [mods=0 key=W]
+---  (disabled)
+Share…
+Capture…  [mods=1 key=É]
+Capture Full Page
+Capture in Portrait Mode
+Save Page As  [mods=1 key=S]
+Print  [mods=0 key=P]
+## Edit
+Undo Archive Tab  [mods=0 key=Z]
+Redo  [mods=1 key=Z]
+---  (disabled)
+Cut  [mods=0 key=X]
+Copy  [mods=0 key=C]
+Copy URL  [mods=1 key=C]
+Copy URL as Markdown  [mods=3 key=C]
+Copy URL as Quote  [mods=5 key=C]  (disabled)
+Paste  [mods=0 key=V]
+Paste and Match Style  [mods=1 key=V]
+Delete
+Select All  [mods=0 key=A]
+---  (disabled)
+Find
+  Find…  [mods=0 key=F]
+  Find and Replace  [mods=2 key=F]  (disabled)
+  Find Next  [mods=0 key=G]  (disabled)
+  Find Previous  [mods=1 key=G]  (disabled)
+  Use Selection to Find  (disabled)
+  Jump to Selection  [mods=0 key=J]  (disabled)
+---  (disabled)
+Spelling and Grammar
+  Show Spelling and Grammar  [mods=0 key=°]
+  Check Document Now  [mods=0 key=)]
+  ---  (disabled)
+  Check Spelling While Typing  (mark ✓)
+  Check Grammar With Spelling  (disabled)
+  Correct Spelling Automatically  (disabled)
+Substitutions
+  Show Substitutions
+  ---  (disabled)
+  Smart Copy/Paste  (disabled)
+  Smart Quotes  (disabled)
+  Smart Dashes  (disabled)
+  Smart Links  (disabled)
+  Data Detectors  (disabled)
+  Text Replacement  (disabled)  (mark ✓)
+Transformations
+  Make Upper Case  (disabled)
+  Make Lower Case  (disabled)
+  Capitalize  (disabled)
+Speech
+  Start Speaking
+  Stop Speaking  (disabled)
+Format
+  Font
+    Bold  [mods=0 key=B]  (disabled)
+    Italic  [mods=0 key=I]  (disabled)
+    Underline  [mods=0 key=U]
+---  (disabled)
+AutoFill
+  Contact…  (disabled)
+  Passwords…  (disabled)
+  Credit Card…  (disabled)
+Start Dictation  [mods=8 key=🎤]  (disabled)
+Emoji & Symbols  [mods=8 key=🌐]
+## View
+Appearance
+  Websites, Easels, and Notes will use:  (disabled)
+  Automatic  (mark ✓)
+  Light
+  Dark
+---  (disabled)
+Show Sidebar  [mods=12 key=S]
+Show Toolbar  [mods=1 key=D]
+Collapse Pinned Tabs
+---  (disabled)
+Stop Loading  [mods=0 key=;]  (disabled)
+Refresh the Page  [mods=0 key=R]
+Force Refresh the Page  [mods=1 key=R]
+Clear Cookies and Refresh
+Clear Cache and Refresh
+---  (disabled)
+Add Split View  [mods=13 key==]
+Close this Split Pane  [mods=13 key=-]  (disabled)
+Separate Page from Split View  (disabled)
+Expand Current Split  (disabled)
+---  (disabled)
+Zoom to Actual Size  [mods=0 key=À]  (disabled)
+Zoom In  [mods=0 key=+]
+Zoom Out  [mods=0 key=-]
+---  (disabled)
+Cast
+---  (disabled)
+Developer
+  View Source  [mods=2 key=U]
+  Developer Tools  [mods=2 key=I]
+  Inspect Elements  [mods=2 key=C]
+  JavaScript Console  [mods=2 key=J]
+  Network Inspector
+  Allow JavaScript from Apple Events
+  Turn on Developer Mode for this site  [mods=13 key=D]
+---  (disabled)
+Enter Full Screen  [mods=4 key=F]
+## Spaces
+New Space…
+Edit Theme…
+Rename Space
+Change Profile
+---  (disabled)
+Next Space  [mods=2 key=→]
+Previous Space  [mods=2 key=←]
+---  (disabled)
+Perso  [mods=12 key=&]  (mark ✓)
+dev  [mods=12 key=É]
+school  [mods=12 key="]
+---  (disabled)
+Manage Spaces…
+## Tabs
+New Tab…  [mods=0 key=T]
+Pin/Unpin Tab  [mods=10 key=D]  (disabled)
+New Folder…
+---  (disabled)
+Next Tab  [mods=2 key=↓]
+Previous Tab  [mods=2 key=↑]
+Reveal Tab in Sidebar
+---  (disabled)
+  Item 1  (disabled)
+  Item 2  (disabled)
+  Item 3  (disabled)
+Clear Today  [mods=1 key=K]  (disabled)
+Reset all tabs in this Space  (disabled)
+## Archive
+Go Back  [mods=0 key=^]  (disabled)
+Go Forward  [mods=0 key=$]  (disabled)
+---  (disabled)
+View History  [mods=0 key=Y]
+View Archive…
+Clear Archive
+## Extensions
+HLS Downloader
+Open Graph Checker
+React Scan
+SponsorBlock for YouTube - Skip Sponsorships
+Tampermonkey
+Transpose: pitch ▸ speed ▸ loop
+Urban VPN Proxy
+Webpage to Markdown
+distracted
+iCloud Passwords
+uBlock Origin Lite
+---  (disabled)
+Add Extension…
+Manage Extensions…
+## Window
+Stay On Top
+Minimize Window  [mods=0 key=M]
+Minimise All  [mods=2 key=M]
+Zoom
+Zoom All
+Fill  [mods=28 key=F]
+Centre  [mods=28 key=C]
+---  (disabled)
+Move & Resize
+  Halves  (disabled)
+  Left
+  Right
+  Top
+  Bottom
+  ---  (disabled)
+  Quarters  (disabled)
+  Top Left
+  Top Right
+  Bottom Left
+  Bottom Right
+  ---  (disabled)
+  Arrange  (disabled)
+  Left & Right
+  Left & Quarters
+  Right & Left
+  Right & Quarters
+  Top & Bottom
+  Top & Quarters
+  Bottom & Top
+  Bottom & Quarters
+  Quarters  (disabled)
+  ---  (disabled)
+  Return to Previous Size  [mods=28 key=R]  (disabled)
+Full-Screen Tile
+  Left of Screen
+  Right of Screen
+---  (disabled)
+Open Library…  [mods=1 key=L]
+View Downloads…  [mods=1 key=J]
+View Easels…
+View Media…
+View Boosts…
+---  (disabled)
+Bring All to Front
+Arrange in Front
+Remove Window from Set  (disabled)
+---  (disabled)
+Agentic  (mark ✓)
+## Help
+Getting Started
+Essential Keyboard Shortcuts
+Contact the Team
+Visit Help Center
+Restore Data
+Export Arc Notes
+---  (disabled)
+Troubleshooting
+  Open Task Manager
+  ---  (disabled)
+  Reveal Arc Data
+  Copy Arc Info

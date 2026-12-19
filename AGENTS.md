@@ -4,7 +4,7 @@ Read this before you change Helium's UI, in particular spaces (`chromium/chrome/
 
 ## Product principles
 
-Spaces follow Arc. When a behaviour is in doubt, do what Arc does. The archive of Arc's behaviour (screenshots plus notes, made before Arc shut down) is the reference. Read it before you design a feature.
+Spaces follow Arc. When a behaviour is in doubt, do what Arc does. The archive of Arc's behaviour (screenshots plus notes, made before Arc shut down) is the reference. Read it before you design a feature. It lives in `docs/arc-reference/`: `flows/` (one folder per flow, numbered screenshots and `notes.md`, listed in `flows/INDEX.md`), `help-center/` (Arc's help articles as markdown) and `spaces/arc-spaces-notes.md` (spaces, windows, Ctrl+N, Ctrl+Tab, icon picker).
 
 1. **Spaces are the core model.** A space is a first-class object with an id, saved in Local State (`helium.spaces`). Windows are views of the spaces. Every window shows the same spaces and the same tabs. Never build a feature on the window first and fit spaces in afterwards.
 2. **An interaction in progress pins its context.** While the user is in the middle of something, nothing it depends on may hide, collapse, move, re-layout, re-order, switch space or window, lose focus, or close by itself. "Something" includes:

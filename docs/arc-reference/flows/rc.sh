@@ -1,0 +1,2 @@
+# usage: rc.sh out.png x,y   (esc x2, right-click, screenshot)
+ssh -o BatchMode=yes mac 'export PATH=/opt/homebrew/bin:$PATH; osascript -e "tell application \"System Events\" to key code 53"; sleep 0.4; osascript -e "tell application \"System Events\" to key code 53"; sleep 0.4; cliclick m:'"$2"'; sleep 0.3; cliclick rc:'"$2"'; sleep 0.9; screencapture -x /tmp/s.png; sips -Z 1800 /tmp/s.png --out /tmp/s2.png >/dev/null' && scp -q mac:/tmp/s2.png "$1"
