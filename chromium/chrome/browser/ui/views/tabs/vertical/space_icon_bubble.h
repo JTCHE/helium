@@ -47,6 +47,8 @@ class SpaceIconBubble : public views::BubbleDialogDelegate,
   // views::TextfieldController:
   void ContentsChanged(views::Textfield* sender,
                        const std::u16string& new_contents) override;
+  bool HandleKeyEvent(views::Textfield* sender,
+                      const ui::KeyEvent& key_event) override;
 
   void OnBubbleCloseRequested(views::Widget::ClosedReason reason);
   void OnIconPicked(std::string icon);

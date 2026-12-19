@@ -120,10 +120,11 @@ class SpaceTabs : public TabStripModelObserver {
     return *space_tabs;
   }
 
-  void Share(BrowserWindowInterface* browser, bool drop_own_tab) {
+  bool Share(BrowserWindowInterface* browser, bool drop_own_tab) {
     if (IsWatched(browser)) {
-      return;
+      return false;
     }
+    bool dropped = false;
     const std::vector<BrowserWindowInterface*> twins = Twins(browser);
     TabStripModel* const tab_strip = browser->GetTabStripModel();
     if (!twins.empty() && tab_strip->count() == 1) {
@@ -144,6 +145,10 @@ class SpaceTabs : public TabStripModelObserver {
                            ? source->active_index() - first
                            : 0));
         tab_strip->CloseWebContentsAt(own_index, TabCloseTypes::CLOSE_NONE);
+        dropped = true;
+        // The window the user is in shows the live page; the other keeps a still of it. A click
+        // on the tab it already shows would not select it again.
+        PostTakePage(browser);
       } else {
         // The new tab of a new window joins the space in every window.
         content::WebContents* const own = tab_strip->GetWebContentsAt(own_index);
@@ -165,6 +170,7 @@ class SpaceTabs : public TabStripModelObserver {
     for (BrowserWindowInterface* twin : twins) {
       LogTabs("twin", twin);
     }
+    return dropped;
   }
 
   static void LogTabs(const char* label, BrowserWindowInterface* browser) {
@@ -414,8 +420,8 @@ class SpaceTabs : public TabStripModelObserver {
 
 }  // namespace
 
-void ShareSpaceTabs(BrowserWindowInterface* browser, bool drop_own_tab) {
-  SpaceTabs::Get().Share(browser, drop_own_tab);
+bool ShareSpaceTabs(BrowserWindowInterface* browser, bool drop_own_tab) {
+  return SpaceTabs::Get().Share(browser, drop_own_tab);
 }
 
 }  // namespace spaces

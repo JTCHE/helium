@@ -26,9 +26,11 @@
 #include "ui/base/base_window.h"
 #include "ui/base/models/menu_separator_types.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
+#include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_delegate.h"
 
 namespace {
 
@@ -70,6 +72,17 @@ void SpaceMenu::Run(const gfx::Rect& bounds,
                     views::MenuAnchorPosition anchor_position,
                     ui::mojom::MenuSourceType source_type) {
   Build();
+  // One popup at a time: a menu closes the bubbles that are open in the same
+  // window, as the icon picker.
+  if (views::Widget* const window = anchor_->GetWidget()) {
+    for (views::Widget* widget :
+         views::Widget::GetAllOwnedWidgets(window->GetNativeView())) {
+      if (widget->IsVisible() && widget->widget_delegate() &&
+          widget->widget_delegate()->AsBubbleDialogDelegate()) {
+        widget->Close();
+      }
+    }
+  }
   menu_runner_ = std::make_unique<views::MenuRunner>(
       &menu_model_,
       views::MenuRunner::CONTEXT_MENU | views::MenuRunner::HAS_MNEMONICS);

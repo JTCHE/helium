@@ -39,6 +39,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
+#include "chrome/browser/ui/views/frame/command_bar_view.h"  // nogncheck
 #include "chrome/browser/ui/views/frame/space_tabs.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_header_view.h"
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
@@ -501,8 +502,21 @@ void OnSpaceBrowserAdded(BrowserWindowInterface* browser,
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
                      [](base::WeakPtr<BrowserWindowInterface> browser) {
-                       if (browser) {
-                         ShareSpaceTabs(browser.get(), IsStandIn(browser.get()));
+                       if (!browser) {
+                         return;
+                       }
+                       // A new window shows the tabs of its space, not a new
+                       // tab of its own: like Arc, it opens the command bar
+                       // instead.
+                       const bool stand_in = IsStandIn(browser.get());
+                       const bool blank = IsUntouched(browser.get());
+                       if (ShareSpaceTabs(browser.get(), stand_in || blank) &&
+                           !stand_in) {
+                         if (BrowserView* const view =
+                                 BrowserView::GetBrowserViewForBrowser(
+                                     browser.get())) {
+                           CommandBarView::Open(view, /*for_new_tab=*/true);
+                         }
                        }
                      },
                      browser->GetWeakPtr()));

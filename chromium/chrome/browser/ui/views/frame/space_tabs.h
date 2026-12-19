@@ -21,8 +21,9 @@ namespace spaces {
 // Call once `browser` shows its space. A browser that holds only the new tab
 // it opened with first gets the tabs of the space from another window, and
 // with `drop_own_tab` closes that new tab, as a window that opened the space
-// only to complete itself does.
-void ShareSpaceTabs(BrowserWindowInterface* browser, bool drop_own_tab);
+// only to complete itself does, or a new window does. Returns whether it
+// closed that tab.
+bool ShareSpaceTabs(BrowserWindowInterface* browser, bool drop_own_tab);
 
 }  // namespace spaces
 

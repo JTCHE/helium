@@ -11,6 +11,7 @@
 
 #include "base/functional/bind.h"
 #include "base/i18n/case_conversion.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
@@ -38,6 +39,7 @@
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
+#include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
 #include "ui/views/controls/textfield/textfield.h"
@@ -67,6 +69,14 @@ constexpr int kGridHeight =
 constexpr int kCategoryCellSize = 28;
 constexpr int kCategoryEmojiSize = 16;
 constexpr int kGridWidth = kColumns * kCellSize + (kColumns - 1) * kCellSpacing;
+
+// An emoji typed from a keyboard may lack the variation selector U+FE0F that
+// the list carries.
+std::string WithoutVariationSelector(std::string_view text) {
+  std::string result;
+  base::ReplaceChars(text, "\xEF\xB8\x8F", "", &result);
+  return result;
+}
 constexpr int kCategorySpacing =
     (kGridWidth - kSpaceEmojiGroupCount * kCategoryCellSize) /
     (kSpaceEmojiGroupCount - 1);
@@ -347,14 +357,21 @@ void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
   group_rows_.fill(-1);
   const std::string current =
       space_ ? SpaceTheme::From(space_.get())->icon() : std::string();
-  const std::u16string folded_query = base::i18n::FoldCase(query);
+  // Spaces around the query do not count, and a typed emoji finds itself.
+  const std::u16string folded_query =
+      base::i18n::FoldCase(base::TrimWhitespace(query, base::TRIM_ALL));
+  const std::string typed_emoji = WithoutVariationSelector(
+      base::UTF16ToUTF8(base::TrimWhitespace(query, base::TRIM_ALL)));
   CellGrid cells(emoji_grid_);
+  bool found = false;
   for (const SpaceEmoji& emoji : GetSpaceEmoji()) {
     if (!folded_query.empty() &&
         base::i18n::FoldCase(base::ASCIIToUTF16(emoji.name))
-                .find(folded_query) == std::u16string::npos) {
+                .find(folded_query) == std::u16string::npos &&
+        WithoutVariationSelector(emoji.text) != typed_emoji) {
       continue;
     }
+    found = true;
     auto cell = std::make_unique<SpaceIconCell>(
         emoji.text, kCellSize, kEmojiSize, emoji.text == current,
         base::BindRepeating(&SpaceIconBubble::OnIconPicked,
@@ -365,6 +382,12 @@ void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
     if (group_rows_[emoji.group] < 0) {
       group_rows_[emoji.group] = row;
     }
+  }
+  if (!found) {
+    auto* const empty = emoji_grid_->AddChildView(std::make_unique<views::Label>(
+        l10n_util::GetStringUTF16(IDS_SPACE_ICON_NO_RESULTS),
+        views::style::CONTEXT_LABEL, views::style::STYLE_SECONDARY));
+    empty->SetPreferredSize(gfx::Size(kGridWidth, kGridHeight));
   }
   // A search shows its matches from the top; the categories jump within the
   // whole list only.
