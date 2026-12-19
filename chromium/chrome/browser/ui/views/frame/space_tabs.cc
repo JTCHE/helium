@@ -33,6 +33,7 @@
 #include "chrome/browser/ui/views/frame/space_config.h"
 #include "components/sessions/core/session_id.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/invalidate_type.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/restore_type.h"
@@ -295,8 +296,18 @@ class SpaceTabs : public TabStripModelObserver {
         content::WebContents* const stand_in =
             other->GetWebContentsAt(other_index);
         if (IsStandIn(stand_in)) {
-          other->DiscardWebContents(stand_in,
-                                    MakeStandIn(contents, twin->GetProfile()));
+          std::unique_ptr<content::WebContents> fresh =
+              MakeStandIn(contents, twin->GetProfile());
+          content::WebContents* const fresh_contents = fresh.get();
+          other->DiscardWebContents(stand_in, std::move(fresh));
+          // A swap in a tab that is not shown draws nothing by itself: the
+          // tab redraws its title and icon on a change.
+          fresh_contents->NotifyNavigationStateChanged(
+              static_cast<content::InvalidateTypes>(
+                  content::INVALIDATE_TYPE_TAB |
+                  content::INVALIDATE_TYPE_TITLE));
+          VLOG(1) << "spaces: refreshed stand-in in " << twin->GetSessionID()
+                  << " to " << fresh_contents->GetTitle();
         }
       }
       return;
