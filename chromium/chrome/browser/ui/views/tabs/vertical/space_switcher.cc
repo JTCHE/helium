@@ -205,11 +205,9 @@ class SpaceButton : public views::Button {
       glyph_color = SkColorSetA(
           glyph_color, color ? kHiddenColoredSpaceAlpha : kHiddenSpaceAlpha);
     }
-    if (const gfx::VectorIcon* const icon = FindSpaceIcon(theme->icon())) {
-      const gfx::ImageSkia image =
-          gfx::CreateVectorIcon(*icon, kBarIconSize, glyph_color);
-      canvas->DrawImageInt(image, (width() - image.width()) / 2,
-                           (height() - image.height()) / 2);
+    if (HasSpaceIcon(theme->icon())) {
+      PaintSpaceIcon(canvas, GetLocalBounds(), theme->icon(), kBarIconSize,
+                     glyph_color);
       return;
     }
     cc::PaintFlags flags;

@@ -100,19 +100,14 @@ class SpaceIconButton : public views::Button {
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
-    const gfx::VectorIcon* const icon =
-        space_ ? FindSpaceIcon(SpaceTheme::From(space_.get())->icon())
-               : nullptr;
-    if (!icon) {
+    if (!space_) {
       return;
     }
-    const gfx::ImageSkia image = gfx::CreateVectorIcon(
-        *icon, kIconSize,
-        GetColorProvider()->GetColor(
-            active_ ? kColorTabForegroundActiveFrameActive
-                    : kColorTabForegroundInactiveFrameActive));
-    canvas->DrawImageInt(image, (width() - image.width()) / 2,
-                         (height() - image.height()) / 2);
+    PaintSpaceIcon(canvas, GetLocalBounds(),
+                   SpaceTheme::From(space_.get())->icon(), kIconSize,
+                   GetColorProvider()->GetColor(
+                       active_ ? kColorTabForegroundActiveFrameActive
+                               : kColorTabForegroundInactiveFrameActive));
   }
 
  private:
@@ -423,7 +418,7 @@ bool SpaceHeaderView::HandleKeyEvent(views::Textfield* sender,
     // The name is kept now, also when the name field never had the focus.
     CommitName();
     const bool pick_icon = pick_icon_after_naming_ &&
-                           !FindSpaceIcon(SpaceTheme::From(space_)->icon());
+                           !HasSpaceIcon(SpaceTheme::From(space_)->icon());
     pick_icon_after_naming_ = false;
     FocusPage();
     if (pick_icon) {
@@ -501,7 +496,7 @@ void SpaceHeaderView::Update() {
     name_->SetSelectedRange(gfx::Range(0));
   }
   // Without an icon, the name starts where the icon would.
-  const bool has_icon = FindSpaceIcon(SpaceTheme::From(space_)->icon());
+  const bool has_icon = HasSpaceIcon(SpaceTheme::From(space_)->icon());
   icon_button_->SetVisible(has_icon);
   const int name_inset = has_icon ? kNameInset : kGlyphInkInset;
   // A textfield draws its text 1 dip lower than a label in the same row; the

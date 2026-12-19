@@ -9,8 +9,11 @@
 #include <string_view>
 
 #include "base/memory/raw_ptr_exclusion.h"
+#include "third_party/skia/include/core/SkColor.h"
 
 namespace gfx {
+class Canvas;
+class Rect;
 struct VectorIcon;
 }  // namespace gfx
 
@@ -27,5 +30,20 @@ std::span<const SpaceIcon> GetSpaceIcons();
 
 // The icon saved as `name`, or null for no icon or a name that is not known.
 const gfx::VectorIcon* FindSpaceIcon(std::string_view name);
+
+// Whether `name` is an emoji: a space saves an emoji as its own text.
+bool IsSpaceEmoji(std::string_view name);
+
+// Whether a space saved as `name` shows an icon or an emoji, not its dot.
+bool HasSpaceIcon(std::string_view name);
+
+// Draws the icon or the emoji saved as `name` centered in `bounds`, `size`
+// dips tall. An icon takes `color`; an emoji keeps its own colors and takes
+// only the alpha of `color`, so a faded space fades its emoji too.
+void PaintSpaceIcon(gfx::Canvas* canvas,
+                    const gfx::Rect& bounds,
+                    std::string_view name,
+                    int size,
+                    SkColor color);
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_ICONS_H_

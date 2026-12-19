@@ -4,18 +4,20 @@
 
 #include "chrome/browser/ui/views/tabs/vertical/space_icon_bubble.h"
 
+#include <array>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/i18n/case_conversion.h"
 #include "base/strings/utf_string_conversions.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
-#include "chrome/browser/ui/views/tabs/vertical/space_icons.h"
 #include "chrome/browser/ui/views/frame/space_config.h"
+#include "chrome/browser/ui/views/tabs/vertical/space_icons.h"
 #include "chrome/grit/generated_resources.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -26,52 +28,86 @@
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/insets.h"
-#include "ui/gfx/image/image_skia.h"
-#include "ui/gfx/paint_vector_icon.h"
-#include "ui/gfx/vector_icon_types.h"
+#include "ui/gfx/geometry/point_f.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/views/accessibility/view_accessibility.h"
-#include "ui/views/bubble/bubble_frame_view.h"
+#include "ui/views/background.h"
 #include "ui/views/controls/button/button.h"
+#include "ui/views/controls/button/image_button.h"
+#include "ui/views/controls/button/image_button_factory.h"
+#include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
-#include "ui/views/controls/label.h"
+#include "ui/views/controls/scroll_view.h"
+#include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
+#include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/layout/box_layout_view.h"
-#include "ui/views/style/typography.h"
-#include "ui/views/style/typography_provider.h"
 
 namespace {
 
-// The bubble keeps the same room on every side.
-constexpr int kPadding = 16;
-// The title heads the grid, so it sits close to it.
-constexpr int kTitleSpacing = 4;
-constexpr int kColumns = 5;
+// The bubble keeps the same room on every side. Corners nest: the radius of
+// what sits inside is the bubble's radius less the padding.
+constexpr int kBubbleRadius = 16;
+constexpr int kPadding = 8;
+constexpr int kInnerRadius = kBubbleRadius - kPadding;
+// The controls of the bubble sit apart by one step; the cells of a grid sit
+// closer, as they belong together.
+constexpr int kSectionSpacing = 8;
+constexpr int kColumns = 8;
 constexpr int kCellSize = 32;
 constexpr int kCellSpacing = 4;
-constexpr int kCellRadius = 8;
+constexpr int kCellRadius = kInnerRadius;
+constexpr int kEmojiSize = 20;
 constexpr int kIconSize = 16;
-constexpr int kDotDiameter = 8;
-// The ink of the glyphs of the first column lines up with the title, so the
-// cells hang into the padding of the bubble. The ink of a 16 dip glyph starts
-// this far into it.
-constexpr int kGlyphInkInset = 3;
-constexpr int kCellInset = (kCellSize - kIconSize) / 2 + kGlyphInkInset;
+// Six rows of emoji show at once; the grid keeps that height while a search
+// narrows it, so the bubble never jumps.
+constexpr int kVisibleRows = 6;
+constexpr int kGridHeight =
+    kVisibleRows * kCellSize + (kVisibleRows - 1) * kCellSpacing;
+constexpr int kCategoryCellSize = 28;
+constexpr int kCategoryEmojiSize = 16;
+constexpr int kGridWidth = kColumns * kCellSize + (kColumns - 1) * kCellSpacing;
+constexpr int kCategorySpacing =
+    (kGridWidth - kSpaceEmojiGroupCount * kCategoryCellSize) /
+    (kSpaceEmojiGroupCount - 1);
+constexpr int kSegmentRadius = kInnerRadius;
+constexpr int kTrashIconSize = 16;
 
-// A cell of the grid: an icon, or the dot of a space without one. The icon
-// the space has now sits on a fill.
+// The emoji that stands for each group in the category bar.
+constexpr std::array<const char*, kSpaceEmojiGroupCount> kGroupEmoji = {
+    "\xf0\x9f\x98\x80",          // grinning face
+    "\xf0\x9f\x90\xbb",          // bear
+    "\xf0\x9f\x8d\x94",          // hamburger
+    "\xe2\x9a\xbd",              // soccer ball
+    "\xe2\x9c\x88\xef\xb8\x8f",  // airplane
+    "\xf0\x9f\x92\xa1",          // light bulb
+    "\xe2\x9d\xa4\xef\xb8\x8f",  // red heart
+    "\xf0\x9f\x8f\x81",          // chequered flag
+};
+
+constexpr std::array<int, kSpaceEmojiGroupCount> kGroupNames = {
+    IDS_SPACE_EMOJI_GROUP_SMILEYS,    IDS_SPACE_EMOJI_GROUP_NATURE,
+    IDS_SPACE_EMOJI_GROUP_FOOD,       IDS_SPACE_EMOJI_GROUP_ACTIVITIES,
+    IDS_SPACE_EMOJI_GROUP_TRAVEL,     IDS_SPACE_EMOJI_GROUP_OBJECTS,
+    IDS_SPACE_EMOJI_GROUP_SYMBOLS,    IDS_SPACE_EMOJI_GROUP_FLAGS,
+};
+
+// A cell of a grid: an icon or an emoji. The one the space has now sits on a
+// fill.
 class SpaceIconCell : public views::Button {
   METADATA_HEADER(SpaceIconCell, views::Button)
 
  public:
-  SpaceIconCell(const gfx::VectorIcon* icon,
-                std::optional<SpaceColor> color,
+  SpaceIconCell(std::string name,
+                int cell_size,
+                int icon_size,
                 bool selected,
                 PressedCallback callback)
       : views::Button(std::move(callback)),
-        icon_(icon),
-        color_(color),
+        name_(std::move(name)),
+        icon_size_(icon_size),
         selected_(selected) {
-    SetPreferredSize(gfx::Size(kCellSize, kCellSize));
+    SetPreferredSize(gfx::Size(cell_size, cell_size));
     views::FocusRing::Install(this);
     views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
                                                   kCellRadius);
@@ -79,38 +115,77 @@ class SpaceIconCell : public views::Button {
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
     const ui::ColorProvider* const colors = GetColorProvider();
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
     const bool hovered =
         GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
     if (selected_ || hovered) {
+      cc::PaintFlags flags;
+      flags.setAntiAlias(true);
       flags.setColor(colors->GetColor(selected_ ? ui::kColorSysTonalContainer
                                                 : ui::kColorSysStateHoverOnSubtle));
       canvas->DrawRoundRect(GetLocalBounds(), kCellRadius, flags);
     }
-    const SkColor foreground = colors->GetColor(
-        selected_ ? ui::kColorSysOnTonalContainer : ui::kColorSysOnSurface);
-    if (!icon_) {
-      // The dot takes the color of the space, as in the header.
-      flags.setColor(color_ ? SpaceTheme::GetSeedColor(*color_) : foreground);
-      canvas->DrawCircle(gfx::PointF(GetLocalBounds().CenterPoint()),
-                         kDotDiameter / 2.0f, flags);
-      return;
-    }
-    const gfx::ImageSkia image =
-        gfx::CreateVectorIcon(*icon_, kIconSize, foreground);
-    canvas->DrawImageInt(image, (width() - image.width()) / 2,
-                         (height() - image.height()) / 2);
+    PaintSpaceIcon(canvas, GetLocalBounds(), name_, icon_size_,
+                   colors->GetColor(selected_ ? ui::kColorSysOnTonalContainer
+                                              : ui::kColorSysOnSurface));
   }
 
  private:
-  const raw_ptr<const gfx::VectorIcon> icon_;
-  const std::optional<SpaceColor> color_;
+  const std::string name_;
+  const int icon_size_;
   const bool selected_;
 };
 
 BEGIN_METADATA(SpaceIconCell)
 END_METADATA
+
+// A segment of the Emoji | Icon control: its label, on a fill while it is the
+// shown page.
+std::unique_ptr<views::LabelButton> MakeSegment(
+    int label,
+    views::Button::PressedCallback callback) {
+  auto segment = std::make_unique<views::LabelButton>(
+      std::move(callback), l10n_util::GetStringUTF16(label));
+  segment->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+  segment->SetBorder(nullptr);
+  segment->SetPreferredSize(gfx::Size(64, 28));
+  views::InstallRoundRectHighlightPathGenerator(segment.get(), gfx::Insets(),
+                                                kSegmentRadius);
+  return segment;
+}
+
+void SetSegmentSelected(views::Button* segment, bool selected) {
+  segment->SetBackground(
+      selected ? views::CreateRoundedRectBackground(ui::kColorSysTonalContainer,
+                                                    kSegmentRadius)
+               : nullptr);
+  segment->GetViewAccessibility().SetIsSelected(selected);
+}
+
+// Rows of `kColumns` cells, `kCellSpacing` apart.
+class CellGrid {
+ public:
+  explicit CellGrid(views::BoxLayoutView* grid) : grid_(grid) {
+    grid_->SetOrientation(views::BoxLayout::Orientation::kVertical);
+    grid_->SetBetweenChildSpacing(kCellSpacing);
+    grid_->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStart);
+  }
+
+  // Adds a cell; returns the row it went into.
+  int Add(std::unique_ptr<views::View> cell) {
+    if (!row_ || row_->children().size() == kColumns) {
+      row_ = grid_->AddChildView(std::make_unique<views::BoxLayoutView>());
+      row_->SetBetweenChildSpacing(kCellSpacing);
+      ++rows_;
+    }
+    row_->AddChildView(std::move(cell));
+    return rows_ - 1;
+  }
+
+ private:
+  const raw_ptr<views::BoxLayoutView> grid_;
+  raw_ptr<views::BoxLayoutView> row_ = nullptr;
+  int rows_ = 0;
+};
 
 }  // namespace
 
@@ -120,42 +195,104 @@ SpaceIconBubble::SpaceIconBubble(views::View* anchor_view,
       space_(space->GetWeakPtr()) {
   SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
   SetShowCloseButton(false);
-  SetTitle(IDS_SPACE_ICON_TITLE);
-  set_title_margins(gfx::Insets::TLBR(kPadding, kPadding, 0, kPadding));
-  // Only the left edge follows the ink: the right and bottom edges keep the
-  // cell's own padding, so the grid stays centered in its chips.
-  constexpr int kCellPadding = (kCellSize - kIconSize) / 2;
-  set_margins(gfx::Insets::TLBR(kTitleSpacing, kPadding - kCellInset,
-                                kPadding - kCellPadding,
-                                kPadding - kCellPadding));
+  SetAccessibleTitle(l10n_util::GetStringUTF16(IDS_SPACE_ICON_TITLE));
+  set_margins(gfx::Insets(kPadding));
+  set_corner_radius(kBubbleRadius);
 
-  const SpaceTheme* const theme = SpaceTheme::From(space);
-  auto grid = std::make_unique<views::BoxLayoutView>();
-  grid->SetOrientation(views::BoxLayout::Orientation::kVertical);
-  grid->SetBetweenChildSpacing(kCellSpacing);
-  views::BoxLayoutView* row = nullptr;
-  auto add_cell = [&](const gfx::VectorIcon* icon, std::string name,
-                      std::u16string accessible_name) {
-    if (!row || row->children().size() == kColumns) {
-      row = grid->AddChildView(std::make_unique<views::BoxLayoutView>());
-      row->SetBetweenChildSpacing(kCellSpacing);
-    }
-    auto* const cell = row->AddChildView(std::make_unique<SpaceIconCell>(
-        icon, theme->color(), name == theme->icon(),
-        base::BindRepeating(&SpaceIconBubble::OnIconPicked,
-                            base::Unretained(this), name)));
-    cell->GetViewAccessibility().SetName(accessible_name);
-  };
-  add_cell(nullptr, std::string(),
-           l10n_util::GetStringUTF16(IDS_SPACE_ICON_NONE));
-  for (const SpaceIcon& icon : GetSpaceIcons()) {
-    add_cell(&icon.icon, std::string(icon.name),
-             base::ASCIIToUTF16(icon.name));
+  const std::string current = SpaceTheme::From(space)->icon();
+  auto contents = std::make_unique<views::BoxLayoutView>();
+  contents->SetOrientation(views::BoxLayout::Orientation::kVertical);
+  contents->SetBetweenChildSpacing(kSectionSpacing);
+  contents->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+
+  // Emoji | Icon on the left, the trash on the right.
+  auto* const top_row =
+      contents->AddChildView(std::make_unique<views::BoxLayoutView>());
+  top_row->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+  emoji_segment_ = top_row->AddChildView(MakeSegment(
+      IDS_SPACE_ICON_EMOJI, base::BindRepeating(&SpaceIconBubble::ShowEmoji,
+                                                base::Unretained(this), true)));
+  icon_segment_ = top_row->AddChildView(MakeSegment(
+      IDS_SPACE_ICON_GLYPHS, base::BindRepeating(&SpaceIconBubble::ShowEmoji,
+                                                 base::Unretained(this), false)));
+  auto* const spacer = top_row->AddChildView(std::make_unique<views::View>());
+  top_row->SetFlexForView(spacer, 1);
+  auto trash = views::CreateVectorImageButtonWithNativeTheme(
+      base::BindRepeating(&SpaceIconBubble::OnIconPicked,
+                          base::Unretained(this), std::string()),
+      kDeleteIcon, kTrashIconSize);
+  trash->SetTooltipText(l10n_util::GetStringUTF16(IDS_SPACE_ICON_REMOVE));
+  trash->SetEnabled(HasSpaceIcon(current));
+  top_row->AddChildView(std::move(trash));
+
+  // The emoji page: the search, the grid, the category bar.
+  auto* const emoji_page =
+      contents->AddChildView(std::make_unique<views::BoxLayoutView>());
+  emoji_page->SetOrientation(views::BoxLayout::Orientation::kVertical);
+  emoji_page->SetBetweenChildSpacing(kSectionSpacing);
+  emoji_page->SetCrossAxisAlignment(
+      views::BoxLayout::CrossAxisAlignment::kStretch);
+  emoji_page_ = emoji_page;
+  search_ = emoji_page->AddChildView(std::make_unique<views::Textfield>());
+  search_->SetPlaceholderText(l10n_util::GetStringUTF16(IDS_SPACE_ICON_SEARCH));
+  search_->GetViewAccessibility().SetName(
+      l10n_util::GetStringUTF16(IDS_SPACE_ICON_SEARCH));
+  search_->set_controller(this);
+  search_->SetCornerRadius(kInnerRadius);
+  emoji_scroll_ =
+      emoji_page->AddChildView(std::make_unique<views::ScrollView>());
+  emoji_scroll_->SetHorizontalScrollBarMode(
+      views::ScrollView::ScrollBarMode::kDisabled);
+  // The scrollbar floats over the grid, so all eight columns keep their room.
+  emoji_scroll_->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
+      views::ScrollBar::Orientation::kVertical));
+  emoji_scroll_->SetBackgroundColor(std::nullopt);
+  emoji_scroll_->SetDrawOverflowIndicator(false);
+  emoji_scroll_->ClipHeightTo(kGridHeight, kGridHeight);
+  emoji_grid_ = emoji_scroll_->SetContents(std::make_unique<views::BoxLayoutView>());
+  emoji_grid_->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
+  emoji_grid_->GetViewAccessibility().SetName(
+      l10n_util::GetStringUTF16(IDS_SPACE_ICON_EMOJI));
+  auto* const category_bar =
+      emoji_page->AddChildView(std::make_unique<views::BoxLayoutView>());
+  // The categories spread over the width of the grid.
+  category_bar->SetMainAxisAlignment(
+      views::BoxLayout::MainAxisAlignment::kCenter);
+  category_bar->SetBetweenChildSpacing(kCategorySpacing);
+  category_bar_ = category_bar;
+  for (int group = 0; group < kSpaceEmojiGroupCount; ++group) {
+    auto* const cell = category_bar->AddChildView(
+        std::make_unique<SpaceIconCell>(
+            kGroupEmoji[group], kCategoryCellSize, kCategoryEmojiSize,
+            /*selected=*/false,
+            base::BindRepeating(&SpaceIconBubble::ScrollToGroup,
+                                base::Unretained(this), group)));
+    const std::u16string name = l10n_util::GetStringUTF16(kGroupNames[group]);
+    cell->SetTooltipText(name);
+    cell->GetViewAccessibility().SetName(name);
   }
-  grid->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
-  grid->GetViewAccessibility().SetName(
-      l10n_util::GetStringUTF16(IDS_SPACE_ICON_TITLE));
-  SetContentsView(std::move(grid));
+
+  // The icon page: the grid of monochrome icons.
+  auto* const icon_page =
+      contents->AddChildView(std::make_unique<views::BoxLayoutView>());
+  icon_page_ = icon_page;
+  CellGrid icon_grid(icon_page);
+  for (const SpaceIcon& icon : GetSpaceIcons()) {
+    auto cell = std::make_unique<SpaceIconCell>(
+        std::string(icon.name), kCellSize, kIconSize, icon.name == current,
+        base::BindRepeating(&SpaceIconBubble::OnIconPicked,
+                            base::Unretained(this), std::string(icon.name)));
+    cell->GetViewAccessibility().SetName(base::ASCIIToUTF16(icon.name));
+    icon_grid.Add(std::move(cell));
+  }
+  icon_page->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
+  icon_page->GetViewAccessibility().SetName(
+      l10n_util::GetStringUTF16(IDS_SPACE_ICON_GLYPHS));
+
+  SetContentsView(std::move(contents));
+  FillEmojiGrid(std::u16string());
+  // A space with a monochrome icon opens on the icons; any other on the emoji.
+  ShowEmoji(!FindSpaceIcon(current));
 }
 
 SpaceIconBubble::~SpaceIconBubble() = default;
@@ -168,21 +305,15 @@ std::unique_ptr<views::Widget> SpaceIconBubble::Show(
   widget->MakeCloseSynchronous(base::BindOnce(
       &SpaceIconBubble::OnBubbleCloseRequested, base::Unretained(this)));
   widget->Show();
+  if (emoji_page_->GetVisible()) {
+    search_->RequestFocus();
+  }
   return widget;
 }
 
-void SpaceIconBubble::OnWidgetInitialized() {
-  // The title matches the name in the header: its size and its gray
-  // anti-aliasing.
-  views::Label* const title = GetBubbleFrameView()->default_title();
-  if (title) {
-    title->SetSubpixelRenderingEnabled(false);
-    title->SetFontList(views::TypographyProvider::Get()
-                           .GetFont(views::style::CONTEXT_LABEL,
-                                    views::style::STYLE_PRIMARY)
-                           .DeriveWithSizeDelta(1)
-                           .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
-  }
+void SpaceIconBubble::ContentsChanged(views::Textfield* sender,
+                                      const std::u16string& new_contents) {
+  FillEmojiGrid(new_contents);
 }
 
 void SpaceIconBubble::OnBubbleCloseRequested(
@@ -196,4 +327,59 @@ void SpaceIconBubble::OnIconPicked(std::string icon) {
     spaces::SaveSpace(space_.get());
   }
   GetWidget()->Close();
+}
+
+void SpaceIconBubble::ShowEmoji(bool emoji) {
+  emoji_page_->SetVisible(emoji);
+  icon_page_->SetVisible(!emoji);
+  SetSegmentSelected(emoji_segment_, emoji);
+  SetSegmentSelected(icon_segment_, !emoji);
+  if (GetWidget()) {
+    SizeToContents();
+    if (emoji) {
+      search_->RequestFocus();
+    }
+  }
+}
+
+void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
+  emoji_grid_->RemoveAllChildViews();
+  group_rows_.fill(-1);
+  const std::string current =
+      space_ ? SpaceTheme::From(space_.get())->icon() : std::string();
+  const std::u16string folded_query = base::i18n::FoldCase(query);
+  CellGrid cells(emoji_grid_);
+  for (const SpaceEmoji& emoji : GetSpaceEmoji()) {
+    if (!folded_query.empty() &&
+        base::i18n::FoldCase(base::ASCIIToUTF16(emoji.name))
+                .find(folded_query) == std::u16string::npos) {
+      continue;
+    }
+    auto cell = std::make_unique<SpaceIconCell>(
+        emoji.text, kCellSize, kEmojiSize, emoji.text == current,
+        base::BindRepeating(&SpaceIconBubble::OnIconPicked,
+                            base::Unretained(this), std::string(emoji.text)));
+    cell->SetTooltipText(base::ASCIIToUTF16(emoji.name));
+    cell->GetViewAccessibility().SetName(base::ASCIIToUTF16(emoji.name));
+    const int row = cells.Add(std::move(cell));
+    if (group_rows_[emoji.group] < 0) {
+      group_rows_[emoji.group] = row;
+    }
+  }
+  // A search shows its matches from the top; the categories jump within the
+  // whole list only.
+  category_bar_->SetVisible(folded_query.empty());
+  emoji_grid_->SizeToPreferredSize();
+  emoji_scroll_->ScrollToOffset(gfx::PointF());
+  emoji_scroll_->InvalidateLayout();
+}
+
+void SpaceIconBubble::ScrollToGroup(int group) {
+  if (group_rows_[group] < 0) {
+    return;
+  }
+  // A rect as tall as the view, from the group's row: the row lands on top.
+  emoji_grid_->ScrollRectToVisible(
+      gfx::Rect(0, group_rows_[group] * (kCellSize + kCellSpacing), 1,
+                kGridHeight));
 }
