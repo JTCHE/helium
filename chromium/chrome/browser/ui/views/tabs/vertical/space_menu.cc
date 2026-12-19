@@ -18,6 +18,7 @@
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
+#include "chrome/browser/ui/views/frame/space_config.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_header_view.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_icon_bubble.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_theme_bubble.h"
@@ -222,7 +223,7 @@ void SpaceMenu::ExecuteCommand(int command_id, int event_flags) {
       chrome::ExecuteCommand(space_.get(), IDC_NEW_TAB);
       return;
     case kDeleteSpace:
-      space_->GetWindow()->Close();
+      spaces::DeleteSpace(space_.get());
       return;
   }
 

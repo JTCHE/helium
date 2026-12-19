@@ -19,6 +19,7 @@
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/views/frame/browser_spaces.h"
+#include "chrome/browser/ui/views/frame/space_config.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_icons.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
@@ -537,6 +538,7 @@ void SpaceHeaderView::CommitName() {
   // An empty name gives the space back its default name.
   WindowMetadataController::From(space_)->SetWindowUserTitle(
       base::UTF16ToUTF8(name));
+  spaces::SaveSpace(space_);
 }
 
 void SpaceHeaderView::FocusPage() {

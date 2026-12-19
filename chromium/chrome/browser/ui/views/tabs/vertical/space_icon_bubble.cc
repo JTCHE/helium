@@ -15,6 +15,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_icons.h"
+#include "chrome/browser/ui/views/frame/space_config.h"
 #include "chrome/grit/generated_resources.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -192,6 +193,7 @@ void SpaceIconBubble::OnBubbleCloseRequested(
 void SpaceIconBubble::OnIconPicked(std::string icon) {
   if (space_) {
     SpaceTheme::From(space_.get())->SetIcon(std::move(icon));
+    spaces::SaveSpace(space_.get());
   }
   GetWidget()->Close();
 }

@@ -5,38 +5,59 @@
 #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_SPACE_CONFIG_H_
 #define CHROME_BROWSER_UI_VIEWS_FRAME_SPACE_CONFIG_H_
 
-class BrowserWindowInterface;
+#include <string>
 
-// The spaces the user made are settings of the browser, kept in Local State:
-// each space with its profile, its name and its color, in their order. They
-// come back at the next start after any exit, also a crash, while the session
-// of each profile brings back only the tabs.
+class BrowserWidget;
+class BrowserWindowInterface;
+class SpaceStore;
+
+// The spaces of the user live in the SpaceStore. Every window that shows
+// spaces is a view of the store: it holds one browser per space of the store,
+// in the order of the store, with the name, color and icon of the store.
+// Opening or closing a window leaves the spaces as they are. Each browser
+// carries the id of its space, also in its saved session.
 namespace spaces {
 
-// Saves the spaces of the window of `space` as the spaces of the user. Does
-// nothing while the saved spaces are not back yet, or while the window or the
-// browser closes, so that a window that starts or closes keeps them.
-void SaveSpaces(BrowserWindowInterface* space);
+// The store of the browser process.
+SpaceStore& GetSpaceStore();
 
-// Brings the saved spaces back to the window of `space`, once session
-// restore is done: gives each space its saved name, color and place, and
-// opens the spaces that are missing. Call it for every space that opens; only
-// the first call at startup does something.
-void ScheduleRestoreSpaces(BrowserWindowInterface* space);
+// Whether `browser` is a space of the user, which a popup, an app or an
+// off-the-record browser is not.
+bool IsUserSpace(BrowserWindowInterface* browser);
 
-// Closes a space that the restore opened with only a new tab for a session
-// that was not back, when `space`, a space of its profile from that session,
-// joins its window, the window of `window`, later: as the session that the
-// user restores after a crash does.
-void ReplaceStandInSpace(BrowserWindowInterface* space,
-                         BrowserWindowInterface* window);
+// The id of the space `browser` shows, or an empty string.
+std::string GetSpaceId(BrowserWindowInterface* browser);
 
-// Returns the window of the saved spaces that `space` joins, or null. While the
-// saved spaces come back at start, a browser joins if they hold more spaces of
-// its profile. A `restored` browser whose own window is gone also joins later,
-// in place of the stand-in of its profile.
-BrowserWindowInterface* FindSavedSpacesWindow(BrowserWindowInterface* space,
-                                              bool restored);
+// Returns a browser of the window that `browser`, a new browser without a
+// window, joins, or null for a new window. A browser with the id of a space
+// joins the last active window that lacks that space. A browser without one
+// joins the last active window that lacks a space of its profile. A browser
+// whose space every window holds opens a new window.
+BrowserWindowInterface* FindWindowToJoin(BrowserWindowInterface* browser,
+                                         const std::string& space_id);
+
+// Call once `browser` is in `widget`, its window. Gives it the space
+// `space_id`, or the first space of its profile that its window lacks, or a
+// new space, then brings every window in line with the store.
+void OnSpaceBrowserAdded(BrowserWindowInterface* browser,
+                         const std::string& space_id,
+                         BrowserWidget* widget);
+
+// Makes `browser` show the space `space_id`, as a restore that brings its
+// browser into an existing one does.
+void SetSpaceId(BrowserWindowInterface* browser, const std::string& space_id);
+
+// Saves the name, the color and the icon that the user gave `space` to the
+// store, which shows them in every window.
+void SaveSpace(BrowserWindowInterface* space);
+
+// Removes the space of `space` from the store, which closes its browser in
+// every window. The last space stays.
+void DeleteSpace(BrowserWindowInterface* space);
+
+// Shows the space `space_id` in the window of `browser` as soon as the window
+// holds it, and starts naming it there.
+void ShowNewSpace(BrowserWindowInterface* browser, const std::string& space_id);
 
 }  // namespace spaces
 

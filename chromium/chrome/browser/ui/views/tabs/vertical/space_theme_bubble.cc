@@ -18,6 +18,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_color_grid.h"
+#include "chrome/browser/ui/views/frame/space_config.h"
 #include "chrome/grit/generated_resources.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -145,6 +146,7 @@ void SpaceThemeBubble::Apply() {
 
   SpaceTheme::From(space_.get())->SetColor(color_);
   SaveToSession();
+  spaces::SaveSpace(space_.get());
 }
 
 void SpaceThemeBubble::SaveToSession() {

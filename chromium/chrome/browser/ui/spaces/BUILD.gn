@@ -15,6 +15,18 @@ source_set("space_group") {
   ]
 }
 
+source_set("space_store") {
+  sources = [
+    "space_store.cc",
+    "space_store.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":space_group",
+    "//components/prefs",
+  ]
+}
+
 source_set("space_theme") {
   sources = [
     "space_theme.cc",

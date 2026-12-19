@@ -6,6 +6,7 @@
 #define CHROME_BROWSER_UI_SPACES_SPACE_GROUP_H_
 
 #include <string>
+#include <utility>
 
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
 
@@ -25,6 +26,10 @@ class SpaceGroup {
   // The key of the place of a space in its window, in the extra data of a
   // saved window.
   static constexpr char kOrderSessionKey[] = "space_order";
+
+  // The key of the id of the space (see SpaceStore) a saved browser shows, in
+  // the extra data of a saved window.
+  static constexpr char kSpaceIdSessionKey[] = "space_id";
 
   // The Local State list of the spaces the user made, in their order. Each is
   // a dictionary with the base name of its profile, its name, its color and
@@ -60,15 +65,22 @@ class SpaceGroup {
   int order() const { return order_; }
   void set_order(int order) { order_ = order; }
 
+  // The id of the space of the SpaceStore this browser shows, or empty while
+  // it has none yet.
+  const std::string& space_id() const { return space_id_; }
+  void set_space_id(std::string space_id) { space_id_ = std::move(space_id); }
+
  private:
   const std::string id_;
   int order_ = -1;
+  std::string space_id_;
   ui::ScopedUnownedUserData<SpaceGroup> scoped_unowned_user_data_;
 };
 
-// Moves `space` to the place its order gives it among the spaces of its window,
-// as for a space that got its order after it joined the window. Defined with
-// the views of the window.
-void PlaceSpaceByOrder(BrowserWindowInterface* space);
+// Makes `space` show the space with `space_id`, as for a browser that a
+// session restore brings into an existing one. Defined with the views of the
+// window.
+void SetRestoredSpaceId(BrowserWindowInterface* space,
+                        const std::string& space_id);
 
 #endif  // CHROME_BROWSER_UI_SPACES_SPACE_GROUP_H_
