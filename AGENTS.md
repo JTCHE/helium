@@ -1,0 +1,44 @@
+# Agent guide
+
+Read this before you change Helium's UI, in particular spaces (`chromium/chrome/browser/ui/spaces/`, `chromium/chrome/browser/ui/views/frame/space_*`, `chromium/chrome/browser/ui/views/tabs/vertical/space_*`).
+
+## Product principles
+
+Spaces follow Arc. When a behaviour is in doubt, do what Arc does. The archive of Arc's behaviour (screenshots plus notes, made before Arc shut down) is the reference. Read it before you design a feature.
+
+1. **Spaces are the core model.** A space is a first-class object with an id, saved in Local State (`helium.spaces`). Windows are views of the spaces. Every window shows the same spaces and the same tabs. Never build a feature on the window first and fit spaces in afterwards.
+2. **An interaction in progress pins its context.** While the user is in the middle of something, nothing it depends on may hide, collapse, move, re-layout, re-order, switch space or window, lose focus, or close by itself. "Something" includes:
+   - an open menu, picker or bubble;
+   - a rename field;
+   - a drag;
+   - a hover peek;
+   - the command bar.
+
+   When the interaction ends (a pick, Escape, a click away), undo every temporary state it caused. For example, the hover sidebar collapses again if the pointer has left, and focus returns to the page.
+
+   The test: *does anything change that the user did not ask for, while they are still doing something?*
+
+   Implement such rules once, centrally, not as a lock per feature. Example: `VerticalTabStripRegionView::HasInteractionInSidebar()` keeps a hover-opened sidebar open while any menu, any bubble anchored in it, or focus inside it is open.
+3. **Little things matter most.** A user meets a flow as a sequence of states, not only as its end state. Check the in-between states: hover, open, typing, closing, and what happens when a background event lands mid-flow. Examples of background events:
+   - a tab finishes loading;
+   - a background tab opens;
+   - the other window syncs;
+   - the window resizes.
+4. **A reported annoyance becomes a rule.** When the owner reports one, name the general principle behind it and add it to this list. Fix it in one central place, and cover it with a test.
+
+## Design
+
+- Corners nest: inner radius = outer radius - padding.
+- Optical alignment over box alignment.
+- Spacing follows the hierarchy.
+- An accent colour is rare.
+- No helper text that repeats the label.
+
+## Testing
+
+- Never drive the owner's mouse or keyboard, and never take focus. Tests run on a hidden Windows desktop, with input sent as:
+  - window messages;
+  - UI DevTools synthetic events (`--enable-ui-devtools`);
+  - the DevTools protocol (`--remote-debugging-port`).
+- Use stub data on the test profile, never the owner's profile.
+- A UI change is done only when a test covers it, and a screenshot of each state has been looked at.
