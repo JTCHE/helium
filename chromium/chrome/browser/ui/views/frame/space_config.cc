@@ -39,6 +39,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
+#include "chrome/browser/ui/views/frame/space_tabs.h"
 #include "chrome/browser/ui/views/tabs/vertical/space_header_view.h"
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
 #include "chrome/common/webui_url_constants.h"
@@ -496,6 +497,15 @@ void OnSpaceBrowserAdded(BrowserWindowInterface* browser,
   }
   SpaceGroup::From(browser)->set_space_id(id);
   SaveSpaceIdToSession(browser);
+  // Once its first tab is in, the browser shares the tabs of its space.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<BrowserWindowInterface> browser) {
+                       if (browser) {
+                         ShareSpaceTabs(browser.get(), IsStandIn(browser.get()));
+                       }
+                     },
+                     browser->GetWeakPtr()));
   VLOG(1) << "spaces: browser " << browser->GetSessionID() << " of "
           << GetProfileName(browser) << " shows space " << id << " (asked "
           << space_id << ") in window " << widget;
