@@ -139,7 +139,14 @@ void MaybeShowHeliumCrashDialog(BrowserWindowInterface* browser) {
     return;
   }
 
-  if (helium::UploadsDisabledByPolicy() ||
+  // A development build has no crash server, so the dialog could only delete
+  // the dumps. Keep them in Crashpad/reports to debug the crash.
+#if defined(OFFICIAL_BUILD)
+  constexpr bool kHasCrashServer = true;
+#else
+  constexpr bool kHasCrashServer = false;
+#endif
+  if (!kHasCrashServer || helium::UploadsDisabledByPolicy() ||
       helium::GetCrashReportingMode() != helium::CrashReportingMode::kAsk) {
     return;
   }
