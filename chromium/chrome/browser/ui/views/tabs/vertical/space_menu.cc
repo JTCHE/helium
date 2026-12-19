@@ -9,8 +9,6 @@
 
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
-#include "chrome/browser/ui/views/frame/browser_view.h"
-#include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -85,7 +83,6 @@ void SpaceMenu::ShowThemeBubble() {
   }
   // The old widget goes before the new bubble replaces its delegate.
   bubble_widget_.reset();
-  KeepSidebarOpen();
   auto bubble = std::make_unique<SpaceThemeBubble>(anchor_, space_.get());
   bubble_widget_ = bubble->Show(
       base::BindOnce(&SpaceMenu::OnBubbleClosed, base::Unretained(this)));
@@ -97,24 +94,13 @@ void SpaceMenu::ShowIconBubble() {
     return;
   }
   bubble_widget_.reset();
-  KeepSidebarOpen();
   auto bubble = std::make_unique<SpaceIconBubble>(anchor_, space_.get());
   bubble_widget_ = bubble->Show(
       base::BindOnce(&SpaceMenu::OnBubbleClosed, base::Unretained(this)));
   bubble_ = std::move(bubble);
 }
 
-void SpaceMenu::KeepSidebarOpen() {
-  BrowserView* const browser_view =
-      BrowserView::GetBrowserViewForBrowser(space_.get());
-  if (browser_view && browser_view->tab_strip_view()) {
-    expand_lock_ = browser_view->tab_strip_view()->GetExpandOnHoverLock(
-        ExpandOnHoverLockType::kKeepCurrentState);
-  }
-}
-
 void SpaceMenu::OnBubbleClosed() {
-  expand_lock_.reset();
   // The bubble closes in the middle of an event of its own widget, as when it
   // loses activation, so the widget and then the bubble go after that event.
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(

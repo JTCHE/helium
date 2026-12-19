@@ -19,7 +19,6 @@
 #include "ui/views/view_observer.h"
 
 class BrowserWindowInterface;
-class ExpandOnHoverLock;
 
 namespace gfx {
 class Rect;
@@ -68,8 +67,6 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
   void ShowThemeBubble();
   void ShowIconBubble();
   void OnBubbleClosed();
-  // Takes the lock that keeps the sidebar open while a bubble is up.
-  void KeepSidebarOpen();
 
  private:
   // views::ViewObserver:
@@ -105,9 +102,6 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
   // The widget goes before the bubble, which is its delegate.
   std::unique_ptr<views::BubbleDialogDelegate> bubble_;
   std::unique_ptr<views::Widget> bubble_widget_;
-  // Keeps a sidebar that opened on hover open while a bubble is up, so the
-  // bubble never floats over the page without the sidebar it belongs to.
-  std::unique_ptr<ExpandOnHoverLock> expand_lock_;
   base::ScopedObservation<views::View, views::ViewObserver> anchor_observation_{
       this};
 };
