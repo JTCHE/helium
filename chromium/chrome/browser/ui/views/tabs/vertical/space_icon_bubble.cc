@@ -127,9 +127,11 @@ class SpaceIconCell : public views::Button {
         selected_(selected) {
     SetPreferredSize(gfx::Size(cell_size, cell_size));
     views::FocusRing::Install(this);
-    // The ring draws outside its path: the path sits inside the cell by the
-    // ring's width and one pixel more, so the ring stays off the cell's edge,
-    // where the scroll view cuts an edge cell. The radius stays concentric.
+    // The ring is drawn on its path, inside the cell, and not pushed out past
+    // it: the scroll view cuts anything outside an edge cell. The path sits
+    // inside by the ring's width and one pixel more; the radius stays
+    // concentric with the cell.
+    views::FocusRing::Get(this)->SetOutsetFocusRingDisabled(true);
     constexpr int kRingRoom = views::FocusRing::kDefaultHaloThickness + 1;
     views::InstallRoundRectHighlightPathGenerator(
         this, gfx::Insets(kRingRoom), kCellRadius - kRingRoom);
