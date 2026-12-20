@@ -72,6 +72,8 @@ class SpaceIconBubble : public views::BubbleDialogDelegate,
   // The row of the grid where each group starts, or -1 when the grid holds
   // none of it.
   std::array<int, kSpaceEmojiGroupCount> group_rows_;
+  // The grid row of the space's current emoji, or -1.
+  int current_row_ = -1;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_ICON_BUBBLE_H_

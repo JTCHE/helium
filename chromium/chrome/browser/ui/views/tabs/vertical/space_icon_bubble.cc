@@ -398,6 +398,11 @@ std::unique_ptr<views::Widget> SpaceIconBubble::Show(
   widget->Show();
   if (emoji_page_->GetVisible()) {
     search_->RequestFocus();
+    // The picker opens on the space's current emoji, marked as selected.
+    if (current_row_ >= 0) {
+      emoji_grid_->ScrollRectToVisible(gfx::Rect(
+          0, current_row_ * (kCellSize + kCellSpacing), 1, kCellSize));
+    }
   }
   return widget;
 }
@@ -460,6 +465,7 @@ void SpaceIconBubble::ShowEmoji(bool emoji) {
 void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
   emoji_grid_->RemoveAllChildViews();
   group_rows_.fill(-1);
+  current_row_ = -1;
   const std::string current =
       space_ ? SpaceTheme::From(space_.get())->icon() : std::string();
   // Spaces around the query do not count, and a typed emoji finds itself.
@@ -487,6 +493,9 @@ void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
     }
     const int row = cells.Add(std::move(cell));
     found = true;
+    if (emoji.text == current) {
+      current_row_ = row;
+    }
     if (group_rows_[emoji.group] < 0) {
       group_rows_[emoji.group] = row;
     }
