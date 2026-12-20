@@ -42,3 +42,12 @@ Spaces follow Arc. When a behaviour is in doubt, do what Arc does. The archive o
   - the DevTools protocol (`--remote-debugging-port`).
 - Use stub data on the test profile, never the owner's profile.
 - A UI change is done only when a test covers it, and a screenshot of each state has been looked at.
+- Traps of the hidden desktop (the browser is right, the test is wrong):
+  - When a page holds focus, a synthetic key sent to the window skips the browser's shortcuts. Real keys pass through the page and reach them. Open windows and tabs through menus or the DevTools protocol, or send keys before any click into a page.
+  - A page may report `document.visibilityState` wrongly. Read the shown tab from the window title.
+  - A popup (menu, bubble) takes keys only after `WM_ACTIVATE` and `WM_SETFOCUS`. A key that closes a popup leaves its release with no target: send the press alone.
+  - A test that crashes leaves its browser running, and the next run cannot reuse the profile. Kill only that test's processes.
+
+## Source layout
+
+- `chromium/` here is copied into the build tree (`build/src`); it is not linked. Edit here, copy to the build tree, and before a commit check that both match (`cmp` per file). An edit made only in the build tree is lost.

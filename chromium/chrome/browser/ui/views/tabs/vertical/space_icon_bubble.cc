@@ -4,9 +4,11 @@
 
 #include "chrome/browser/ui/views/tabs/vertical/space_icon_bubble.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -26,6 +28,8 @@
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/color/color_id.h"
+#include "ui/events/event.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/insets.h"
@@ -34,6 +38,7 @@
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
 #include "ui/views/controls/button/button.h"
+#include "ui/views/controls/button/button_controller.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/image_button_factory.h"
 #include "ui/views/controls/button/label_button.h"
@@ -73,8 +78,8 @@ constexpr int kGridWidth = kColumns * kCellSize + (kColumns - 1) * kCellSpacing;
 // An emoji typed from a keyboard may lack the variation selector U+FE0F that
 // the list carries.
 std::string WithoutVariationSelector(std::string_view text) {
-  std::string result;
-  base::ReplaceChars(text, "\xEF\xB8\x8F", "", &result);
+  std::string result(text);
+  base::ReplaceSubstringsAfterOffset(&result, 0, "\xEF\xB8\x8F", "");
   return result;
 }
 constexpr int kCategorySpacing =
@@ -119,8 +124,61 @@ class SpaceIconCell : public views::Button {
         selected_(selected) {
     SetPreferredSize(gfx::Size(cell_size, cell_size));
     views::FocusRing::Install(this);
-    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
-                                                  kCellRadius);
+    // The ring draws outside its path: the path sits that far inside the
+    // cell, so the scroll view does not cut the ring of an edge cell. The
+    // radius stays concentric with the cell's.
+    constexpr int kRingRoom = views::FocusRing::kDefaultHaloThickness;
+    views::InstallRoundRectHighlightPathGenerator(
+        this, gfx::Insets(kRingRoom), kCellRadius - kRingRoom);
+  }
+
+  // The arrow keys move the focus over the grid: a cell sits in a row, and
+  // the rows in the grid.
+  bool OnKeyPressed(const ui::KeyEvent& event) override {
+    views::View* const row = parent();
+    views::View* const grid = row ? row->parent() : nullptr;
+    if (!grid) {
+      return views::Button::OnKeyPressed(event);
+    }
+    const size_t column = row->GetIndexOf(this).value();
+    const size_t row_index = grid->GetIndexOf(row).value();
+    views::View* target = nullptr;
+    switch (event.key_code()) {
+      case ui::VKEY_LEFT:
+        if (column > 0) {
+          target = row->children()[column - 1];
+        } else if (row_index > 0) {
+          target = grid->children()[row_index - 1]->children().back();
+        }
+        break;
+      case ui::VKEY_RIGHT:
+        if (column + 1 < row->children().size()) {
+          target = row->children()[column + 1];
+        } else if (row_index + 1 < grid->children().size()) {
+          target = grid->children()[row_index + 1]->children().front();
+        }
+        break;
+      case ui::VKEY_UP:
+      case ui::VKEY_DOWN: {
+        const bool up = event.key_code() == ui::VKEY_UP;
+        if ((up && row_index == 0) ||
+            (!up && row_index + 1 >= grid->children().size())) {
+          break;
+        }
+        const views::View* const next_row =
+            grid->children()[up ? row_index - 1 : row_index + 1];
+        target = next_row->children()[std::min(
+            column, next_row->children().size() - 1)];
+        break;
+      }
+      default:
+        return views::Button::OnKeyPressed(event);
+    }
+    if (target && target->IsFocusable()) {
+      target->RequestFocus();
+      target->ScrollViewToVisible();
+    }
+    return true;
   }
 
   void PaintButtonContents(gfx::Canvas* canvas) override {
@@ -319,6 +377,30 @@ std::unique_ptr<views::Widget> SpaceIconBubble::Show(
     search_->RequestFocus();
   }
   return widget;
+}
+
+bool SpaceIconBubble::HandleKeyEvent(views::Textfield* sender,
+                                     const ui::KeyEvent& key_event) {
+  if (key_event.type() != ui::EventType::kKeyPressed ||
+      emoji_grid_->children().empty() ||
+      emoji_grid_->children().front()->children().empty()) {
+    return false;
+  }
+  views::View* const first = emoji_grid_->children().front()->children().front();
+  if (!first->IsFocusable()) {
+    return false;
+  }
+  // Down goes into the matches; Enter picks the first one.
+  if (key_event.key_code() == ui::VKEY_DOWN) {
+    first->RequestFocus();
+    return true;
+  }
+  if (key_event.key_code() == ui::VKEY_RETURN &&
+      !search_->GetText().empty()) {
+    static_cast<views::Button*>(first)->button_controller()->NotifyClick();
+    return true;
+  }
+  return false;
 }
 
 void SpaceIconBubble::ContentsChanged(views::Textfield* sender,
