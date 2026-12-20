@@ -46,6 +46,8 @@
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
+#include "ui/views/controls/separator.h"
+#include "ui/views/border.h"
 #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/layout/box_layout_view.h"
@@ -124,10 +126,10 @@ class SpaceIconCell : public views::Button {
         selected_(selected) {
     SetPreferredSize(gfx::Size(cell_size, cell_size));
     views::FocusRing::Install(this);
-    // The ring draws outside its path: the path sits that far inside the
-    // cell, so the scroll view does not cut the ring of an edge cell. The
-    // radius stays concentric with the cell's.
-    constexpr int kRingRoom = views::FocusRing::kDefaultHaloThickness;
+    // The ring draws outside its path: the path sits inside the cell by the
+    // ring's width and one pixel more, so the ring stays off the cell's edge,
+    // where the scroll view cuts an edge cell. The radius stays concentric.
+    constexpr int kRingRoom = views::FocusRing::kDefaultHaloThickness + 1;
     views::InstallRoundRectHighlightPathGenerator(
         this, gfx::Insets(kRingRoom), kCellRadius - kRingRoom);
   }
@@ -181,10 +183,18 @@ class SpaceIconCell : public views::Button {
     return true;
   }
 
+  // Marks the cell Enter picks from the search.
+  void SetDefault(bool is_default) {
+    default_ = is_default;
+    SchedulePaint();
+  }
+
   void PaintButtonContents(gfx::Canvas* canvas) override {
     const ui::ColorProvider* const colors = GetColorProvider();
-    const bool hovered =
-        GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+    // The first match of a search wears the hover plate: Enter picks it. The
+    // ring stays for the keyboard focus only.
+    const bool hovered = GetState() == STATE_HOVERED ||
+                         GetState() == STATE_PRESSED || default_;
     if (selected_ || hovered) {
       cc::PaintFlags flags;
       flags.setAntiAlias(true);
@@ -201,6 +211,7 @@ class SpaceIconCell : public views::Button {
   const std::string name_;
   const int icon_size_;
   const bool selected_;
+  bool default_ = false;
 };
 
 BEGIN_METADATA(SpaceIconCell)
@@ -321,13 +332,25 @@ SpaceIconBubble::SpaceIconBubble(views::View* anchor_view,
   emoji_grid_->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
   emoji_grid_->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_SPACE_ICON_EMOJI));
-  auto* const category_bar =
+  // The categories sit apart from the grid, under an inset divider; both
+  // hide during a search.
+  auto* const category_section =
       emoji_page->AddChildView(std::make_unique<views::BoxLayoutView>());
+  category_section->SetOrientation(views::BoxLayout::Orientation::kVertical);
+  category_section->SetBetweenChildSpacing(kSectionSpacing);
+  category_section->SetCrossAxisAlignment(
+      views::BoxLayout::CrossAxisAlignment::kStretch);
+  auto* const divider =
+      category_section->AddChildView(std::make_unique<views::Separator>());
+  divider->SetBorder(views::CreateEmptyBorder(
+      gfx::Insets::VH(0, kCellRadius)));
+  auto* const category_bar = category_section->AddChildView(
+      std::make_unique<views::BoxLayoutView>());
   // The categories spread over the width of the grid.
   category_bar->SetMainAxisAlignment(
       views::BoxLayout::MainAxisAlignment::kCenter);
   category_bar->SetBetweenChildSpacing(kCategorySpacing);
-  category_bar_ = category_bar;
+  category_bar_ = category_section;
   for (int group = 0; group < kSpaceEmojiGroupCount; ++group) {
     auto* const cell = category_bar->AddChildView(
         std::make_unique<SpaceIconCell>(
@@ -453,14 +476,17 @@ void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
         WithoutVariationSelector(emoji.text) != typed_emoji) {
       continue;
     }
-    found = true;
     auto cell = std::make_unique<SpaceIconCell>(
         emoji.text, kCellSize, kEmojiSize, emoji.text == current,
         base::BindRepeating(&SpaceIconBubble::OnIconPicked,
                             base::Unretained(this), std::string(emoji.text)));
     cell->SetTooltipText(base::ASCIIToUTF16(emoji.name));
     cell->GetViewAccessibility().SetName(base::ASCIIToUTF16(emoji.name));
+    if (!found && !folded_query.empty()) {
+      cell->SetDefault(true);
+    }
     const int row = cells.Add(std::move(cell));
+    found = true;
     if (group_rows_[emoji.group] < 0) {
       group_rows_[emoji.group] = row;
     }

@@ -145,8 +145,8 @@ void SpaceMenu::Build() {
       menu_model_.AddItemWithStringId(kNewTab, IDS_NEW_TAB);
       break;
     case Kind::kNewItem:
+      // Two siblings: no separator between them.
       menu_model_.AddItemWithStringId(kNewSpace, IDS_NEW_SPACE);
-      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
       menu_model_.AddItemWithStringId(kNewTab, IDS_NEW_TAB);
       break;
     case Kind::kHiddenSpaces: {

@@ -40,6 +40,11 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // The size of a button of the bar, at full width.
   static int GetButtonSize();
 
+  // In the narrow rail the bar has no "+": the peek that opens under the
+  // pointer shows it at the far end of the row, and a "+" in the rail would
+  // jump away from the pointer. New spaces come from the peek.
+  void SetNarrow(bool narrow);
+
   explicit SpaceSwitcher(BrowserWindowInterface* browser);
   SpaceSwitcher(const SpaceSwitcher&) = delete;
   SpaceSwitcher& operator=(const SpaceSwitcher&) = delete;
@@ -92,6 +97,7 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // The buttons after the space buttons.
   raw_ptr<views::View> overflow_button_ = nullptr;
   raw_ptr<views::View> new_space_button_ = nullptr;
+  bool narrow_ = false;
   // The indexes of the spaces that do not fit in the row.
   std::vector<size_t> hidden_spaces_;
 

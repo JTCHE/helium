@@ -348,6 +348,13 @@ int SpaceSwitcher::GetButtonSize() {
   return GetBarButtonSize();
 }
 
+void SpaceSwitcher::SetNarrow(bool narrow) {
+  narrow_ = narrow;
+  if (new_space_button_) {
+    new_space_button_->SetVisible(!narrow_);
+  }
+}
+
 void SpaceSwitcher::UpdateOverflow() {
   if (!overflow_button_ || !new_space_button_) {
     return;
@@ -455,6 +462,7 @@ void SpaceSwitcher::UpdateButtons() {
       },
       base::Unretained(this), base::Unretained(new_space_button.get())));
   new_space_button_ = AddChildView(std::move(new_space_button));
+  new_space_button_->SetVisible(!narrow_);
   UpdateOverflow();
 }
 
