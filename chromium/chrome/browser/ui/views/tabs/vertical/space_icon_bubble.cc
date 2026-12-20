@@ -51,6 +51,7 @@
 #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/layout/box_layout_view.h"
+#include "ui/views/layout/layout_provider.h"
 
 namespace {
 
@@ -302,6 +303,13 @@ SpaceIconBubble::SpaceIconBubble(views::View* anchor_view,
       kDeleteIcon, kTrashIconSize);
   trash->SetTooltipText(l10n_util::GetStringUTF16(IDS_SPACE_ICON_REMOVE));
   trash->SetEnabled(HasSpaceIcon(current));
+  // A cell-sized square: its glyph centres on the grid's last column.
+  trash->SetBorder(nullptr);
+  trash->SetPreferredSize(gfx::Size(kCellSize, kCellSize));
+  trash->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
+  trash->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
+  views::InstallRoundRectHighlightPathGenerator(trash.get(), gfx::Insets(),
+                                                kCellRadius);
   top_row->AddChildView(std::move(trash));
 
   // The emoji page: the search, the grid, the category bar.
@@ -318,6 +326,13 @@ SpaceIconBubble::SpaceIconBubble(views::View* anchor_view,
       l10n_util::GetStringUTF16(IDS_SPACE_ICON_SEARCH));
   search_->set_controller(this);
   search_->SetCornerRadius(kInnerRadius);
+  // The typed text starts where the emoji glyphs start under it.
+  search_->SetExtraInsets(gfx::Insets::TLBR(
+      0,
+      (kCellSize - kEmojiSize) / 2 -
+          views::LayoutProvider::Get()->GetDistanceMetric(
+              views::DISTANCE_TEXTFIELD_HORIZONTAL_TEXT_PADDING),
+      0, 0));
   emoji_scroll_ =
       emoji_page->AddChildView(std::make_unique<views::ScrollView>());
   emoji_scroll_->SetHorizontalScrollBarMode(
@@ -398,10 +413,12 @@ std::unique_ptr<views::Widget> SpaceIconBubble::Show(
   widget->Show();
   if (emoji_page_->GetVisible()) {
     search_->RequestFocus();
-    // The picker opens on the space's current emoji, marked as selected.
+    // The picker opens on the space's current emoji, marked as selected, with
+    // its row in the middle of the grid.
     if (current_row_ >= 0) {
+      const int first_row = std::max(0, current_row_ - kVisibleRows / 2 + 1);
       emoji_grid_->ScrollRectToVisible(gfx::Rect(
-          0, current_row_ * (kCellSize + kCellSpacing), 1, kCellSize));
+          0, first_row * (kCellSize + kCellSpacing), 1, kGridHeight));
     }
   }
   return widget;
