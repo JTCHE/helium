@@ -52,6 +52,7 @@
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/layout/box_layout_view.h"
 #include "ui/views/layout/layout_provider.h"
+#include "ui/views/style/platform_style.h"
 
 namespace {
 
@@ -110,6 +111,38 @@ constexpr std::array<int, kSpaceEmojiGroupCount> kGroupNames = {
     IDS_SPACE_EMOJI_GROUP_SYMBOLS,    IDS_SPACE_EMOJI_GROUP_FLAGS,
 };
 
+// A grid is one stop for Tab: only one of its cells takes the focus, and the
+// arrow keys pass that on. Returns that cell, or null for a grid without cells.
+views::View* FindTabStop(views::View* grid) {
+  for (views::View* row : grid->children()) {
+    for (views::View* cell : row->children()) {
+      if (cell->GetFocusBehavior() != views::View::FocusBehavior::NEVER) {
+        return cell;
+      }
+    }
+  }
+  return nullptr;
+}
+
+// Makes `cell` the tab stop of `grid`. The focus moves along if the old tab
+// stop holds it.
+void SetTabStop(views::View* grid, views::View* cell) {
+  views::View* const previous = FindTabStop(grid);
+  if (previous == cell) {
+    return;
+  }
+  cell->SetFocusBehavior(views::PlatformStyle::kDefaultFocusBehavior);
+  if (!previous) {
+    return;
+  }
+  // The focus goes first: a focused view that stops taking the focus hands it
+  // to whatever comes next.
+  if (previous->HasFocus()) {
+    cell->RequestFocus();
+  }
+  previous->SetFocusBehavior(views::View::FocusBehavior::NEVER);
+}
+
 // A cell of a grid: an icon or an emoji. The one the space has now sits on a
 // fill.
 class SpaceIconCell : public views::Button {
@@ -126,6 +159,8 @@ class SpaceIconCell : public views::Button {
         icon_size_(icon_size),
         selected_(selected) {
     SetPreferredSize(gfx::Size(cell_size, cell_size));
+    SetFocusBehavior(FocusBehavior::NEVER);
+    GetViewAccessibility().SetIsSelected(selected);
     views::FocusRing::Install(this);
     // The ring is drawn on its path, inside the cell, and not pushed out past
     // it: the scroll view cuts anything outside an edge cell. The path sits
@@ -145,45 +180,64 @@ class SpaceIconCell : public views::Button {
     if (!grid) {
       return views::Button::OnKeyPressed(event);
     }
+    // The row at `index`, or null. The divider over the categories holds no
+    // cells, so it is no row.
+    const auto row_at = [grid](size_t index) -> views::View* {
+      if (index >= grid->children().size() ||
+          grid->children()[index]->children().empty()) {
+        return nullptr;
+      }
+      return grid->children()[index];
+    };
     const size_t column = row->GetIndexOf(this).value();
     const size_t row_index = grid->GetIndexOf(row).value();
+    views::View* const previous_row =
+        row_index > 0 ? row_at(row_index - 1) : nullptr;
+    views::View* const next_row = row_at(row_index + 1);
     views::View* target = nullptr;
     switch (event.key_code()) {
       case ui::VKEY_LEFT:
         if (column > 0) {
           target = row->children()[column - 1];
-        } else if (row_index > 0) {
-          target = grid->children()[row_index - 1]->children().back();
+        } else if (previous_row) {
+          target = previous_row->children().back();
         }
         break;
       case ui::VKEY_RIGHT:
         if (column + 1 < row->children().size()) {
           target = row->children()[column + 1];
-        } else if (row_index + 1 < grid->children().size()) {
-          target = grid->children()[row_index + 1]->children().front();
+        } else if (next_row) {
+          target = next_row->children().front();
         }
         break;
       case ui::VKEY_UP:
-      case ui::VKEY_DOWN: {
-        const bool up = event.key_code() == ui::VKEY_UP;
-        if ((up && row_index == 0) ||
-            (!up && row_index + 1 >= grid->children().size())) {
-          break;
+        if (previous_row) {
+          target = previous_row->children()[std::min(
+              column, previous_row->children().size() - 1)];
+        } else if (leave_up_callback_) {
+          leave_up_callback_.Run();
         }
-        const views::View* const next_row =
-            grid->children()[up ? row_index - 1 : row_index + 1];
-        target = next_row->children()[std::min(
-            column, next_row->children().size() - 1)];
         break;
-      }
+      case ui::VKEY_DOWN:
+        if (next_row) {
+          target = next_row->children()[std::min(
+              column, next_row->children().size() - 1)];
+        }
+        break;
       default:
         return views::Button::OnKeyPressed(event);
     }
-    if (target && target->IsFocusable()) {
+    if (target) {
+      SetTabStop(grid, target);
       target->RequestFocus();
       target->ScrollViewToVisible();
     }
     return true;
+  }
+
+  // Runs on Up in the first row.
+  void SetLeaveUpCallback(base::RepeatingClosure callback) {
+    leave_up_callback_ = std::move(callback);
   }
 
   // Marks the cell Enter picks from the search.
@@ -214,6 +268,7 @@ class SpaceIconCell : public views::Button {
   const std::string name_;
   const int icon_size_;
   const bool selected_;
+  base::RepeatingClosure leave_up_callback_;
   bool default_ = false;
 };
 
@@ -379,26 +434,38 @@ SpaceIconBubble::SpaceIconBubble(views::View* anchor_view,
     cell->SetTooltipText(name);
     cell->GetViewAccessibility().SetName(name);
   }
+  SetTabStop(category_section, category_bar->children().front());
 
   // The icon page: the grid of monochrome icons.
   auto* const icon_page =
       contents->AddChildView(std::make_unique<views::BoxLayoutView>());
   icon_page_ = icon_page;
   CellGrid icon_grid(icon_page);
+  views::View* icon_tab_stop = nullptr;
   for (const SpaceIcon& icon : GetSpaceIcons()) {
     auto cell = std::make_unique<SpaceIconCell>(
         std::string(icon.name), kCellSize, kIconSize, icon.name == current,
         base::BindRepeating(&SpaceIconBubble::OnIconPicked,
                             base::Unretained(this), std::string(icon.name)));
     cell->GetViewAccessibility().SetName(base::ASCIIToUTF16(icon.name));
+    if (!icon_tab_stop || icon.name == current) {
+      icon_tab_stop = cell.get();
+    }
     icon_grid.Add(std::move(cell));
   }
+  SetTabStop(icon_page, icon_tab_stop);
   icon_page->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
   icon_page->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_SPACE_ICON_GLYPHS));
 
   SetContentsView(std::move(contents));
   FillEmojiGrid(std::u16string());
+  // Both pages keep the size of the whole emoji page, so neither a switch of
+  // the page nor a search resizes the bubble, which would move the controls
+  // under the pointer when the bubble opens upwards.
+  const gfx::Size page_size = emoji_page->GetPreferredSize();
+  emoji_page->SetPreferredSize(page_size);
+  icon_page->SetPreferredSize(page_size);
   // A space with a monochrome icon opens on the icons; any other on the emoji.
   ShowEmoji(!FindSpaceIcon(current));
 }
@@ -428,22 +495,23 @@ std::unique_ptr<views::Widget> SpaceIconBubble::Show(
 
 bool SpaceIconBubble::HandleKeyEvent(views::Textfield* sender,
                                      const ui::KeyEvent& key_event) {
-  if (key_event.type() != ui::EventType::kKeyPressed ||
-      emoji_grid_->children().empty() ||
-      emoji_grid_->children().front()->children().empty()) {
+  if (key_event.type() != ui::EventType::kKeyPressed) {
     return false;
   }
-  views::View* const first = emoji_grid_->children().front()->children().front();
-  if (!first->IsFocusable()) {
+  views::View* const tab_stop = FindTabStop(emoji_grid_);
+  if (!tab_stop) {
     return false;
   }
-  // Down goes into the matches; Enter picks the first one.
+  // Down goes into the grid, as Tab does; Enter picks the first match.
   if (key_event.key_code() == ui::VKEY_DOWN) {
-    first->RequestFocus();
+    tab_stop->RequestFocus();
+    tab_stop->ScrollViewToVisible();
     return true;
   }
   if (key_event.key_code() == ui::VKEY_RETURN &&
       !search_->GetText().empty()) {
+    views::View* const first =
+        emoji_grid_->children().front()->children().front();
     static_cast<views::Button*>(first)->button_controller()->NotifyClick();
     return true;
   }
@@ -473,11 +541,8 @@ void SpaceIconBubble::ShowEmoji(bool emoji) {
   icon_page_->SetVisible(!emoji);
   SetSegmentSelected(emoji_segment_, emoji);
   SetSegmentSelected(icon_segment_, !emoji);
-  if (GetWidget()) {
-    SizeToContents();
-    if (emoji) {
-      search_->RequestFocus();
-    }
+  if (GetWidget() && emoji) {
+    search_->RequestFocus();
   }
 }
 
@@ -493,7 +558,7 @@ void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
   const std::string typed_emoji = WithoutVariationSelector(
       base::UTF16ToUTF8(base::TrimWhitespace(query, base::TRIM_ALL)));
   CellGrid cells(emoji_grid_);
-  bool found = false;
+  views::View* tab_stop = nullptr;
   for (const SpaceEmoji& emoji : GetSpaceEmoji()) {
     if (!folded_query.empty() &&
         base::i18n::FoldCase(base::ASCIIToUTF16(emoji.name))
@@ -507,11 +572,16 @@ void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
                             base::Unretained(this), std::string(emoji.text)));
     cell->SetTooltipText(base::ASCIIToUTF16(emoji.name));
     cell->GetViewAccessibility().SetName(base::ASCIIToUTF16(emoji.name));
-    if (!found && !folded_query.empty()) {
+    cell->SetLeaveUpCallback(base::BindRepeating(
+        &views::View::RequestFocus, base::Unretained(search_.get())));
+    if (!tab_stop && !folded_query.empty()) {
       cell->SetDefault(true);
     }
+    // The grid is entered on its first match, or on the current emoji.
+    if (!tab_stop || (folded_query.empty() && emoji.text == current)) {
+      tab_stop = cell.get();
+    }
     const int row = cells.Add(std::move(cell));
-    found = true;
     if (emoji.text == current) {
       current_row_ = row;
     }
@@ -519,7 +589,9 @@ void SpaceIconBubble::FillEmojiGrid(const std::u16string& query) {
       group_rows_[emoji.group] = row;
     }
   }
-  if (!found) {
+  if (tab_stop) {
+    SetTabStop(emoji_grid_, tab_stop);
+  } else {
     auto* const empty = emoji_grid_->AddChildView(std::make_unique<views::Label>(
         l10n_util::GetStringUTF16(IDS_SPACE_ICON_NO_RESULTS),
         views::style::CONTEXT_LABEL, views::style::STYLE_SECONDARY));
@@ -537,6 +609,10 @@ void SpaceIconBubble::ScrollToGroup(int group) {
   if (group_rows_[group] < 0) {
     return;
   }
+  // The keyboard enters the grid where the category starts.
+  SetTabStop(emoji_grid_, emoji_grid_->children()[group_rows_[group]]
+                              ->children()
+                              .front());
   // A rect as tall as the view, from the group's row: the row lands on top.
   emoji_grid_->ScrollRectToVisible(
       gfx::Rect(0, group_rows_[group] * (kCellSize + kCellSpacing), 1,

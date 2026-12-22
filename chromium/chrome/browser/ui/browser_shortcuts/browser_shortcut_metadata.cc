@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "base/check.h"
+#include "base/strings/string_number_conversions.h"
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
@@ -258,6 +259,17 @@ std::optional<BrowserShortcutCommandLabel> GetBrowserShortcutCommandLabel(
       return Label(IDS_SHORTCUT_COMMAND_SELECT_NEXT_SPACE);
     case IDC_SELECT_PREVIOUS_SPACE:
       return Label(IDS_SHORTCUT_COMMAND_SELECT_PREVIOUS_SPACE);
+    case IDC_SELECT_SPACE_1:
+    case IDC_SELECT_SPACE_2:
+    case IDC_SELECT_SPACE_3:
+    case IDC_SELECT_SPACE_4:
+    case IDC_SELECT_SPACE_5:
+    case IDC_SELECT_SPACE_6:
+    case IDC_SELECT_SPACE_7:
+    case IDC_SELECT_SPACE_8:
+    case IDC_SELECT_SPACE_9:
+      return Label(IDS_SHORTCUT_COMMAND_SELECT_SPACE,
+                   base::NumberToString16(command_id - IDC_SELECT_SPACE_1 + 1));
     case IDC_CARET_BROWSING_TOGGLE:
       return Label(IDS_SETTINGS_ENABLE_CARET_BROWSING_TITLE);
     case IDC_CLEAR_BROWSING_DATA:
@@ -355,6 +367,10 @@ std::vector<int> GetBrowserShortcutCommandsWithoutDefault(
   commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
   commands.push_back(IDC_TOGGLE_ZEN_MODE);
   commands.push_back(IDC_NEW_SPACE);
+  for (int command_id = IDC_SELECT_SPACE_1; command_id <= IDC_SELECT_SPACE_9;
+       ++command_id) {
+    commands.push_back(command_id);
+  }
   commands.push_back(IDC_OPTIONS);
   return commands;
 }

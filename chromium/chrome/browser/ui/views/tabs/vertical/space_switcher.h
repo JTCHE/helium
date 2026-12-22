@@ -15,6 +15,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/base/mojom/menu_source_type.mojom-forward.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/layout/box_layout_view.h"
 
@@ -56,19 +57,29 @@ class SpaceSwitcher : public views::BoxLayoutView,
   void OnSpaceDragged(views::View* button, const gfx::Point& point);
   void OnSpaceDropped(views::View* button);
 
+  // Makes the buttons again when the spaces of the window differ from the
+  // ones the bar shows. A closing space leaves the window after it tells
+  // observers, so this waits for a task. An open menu, picker or drag keeps
+  // the buttons as they are, and calls this when it ends.
+  void ScheduleUpdateButtons();
+
   // Opens the menu to make a new space or a new tab at `button`.
-  void ShowNewItemMenu(views::View* button);
+  void ShowNewItemMenu(views::View* button,
+                       ui::mojom::MenuSourceType source_type);
 
   // Shows the current names of the spaces in the marks and tooltips.
   void UpdateNames();
 
-  // Opens the menu of the spaces that do not fit in the row, at `button`.
-  void ShowHiddenSpaces(views::View* button);
+  // Opens the menu of the spaces that do not fit in the bar, at `button`.
+  void ShowHiddenSpaces(views::View* button,
+                        ui::mojom::MenuSourceType source_type);
 
  private:
   // views::View:
   void VisibilityChanged(views::View* starting_from, bool is_visible) override;
   void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
+  bool GetNeedsNotificationWhenVisibleBoundsChange() const override;
+  void OnVisibleBoundsChanged() override;
 
   // views::ContextMenuController:
   void ShowContextMenuForViewImpl(
@@ -82,11 +93,14 @@ class SpaceSwitcher : public views::BoxLayoutView,
 
   // Makes the buttons again, for the spaces the window has now.
   void UpdateButtons();
-  // A closing space leaves the window after it tells observers, so the
-  // buttons are made again once it has left.
-  void ScheduleUpdateButtons();
-  // Shows the space buttons that fit in the row, and the overflow button
-  // when some do not.
+  // Same, only when the spaces changed and nothing uses the buttons.
+  void UpdateButtonsIfNeeded();
+  // Whether a menu or picker of the bar is open, or a mark is being dragged.
+  bool IsInteracting() const;
+  // Replaces the menu of the bar.
+  void SetMenu(std::unique_ptr<SpaceMenu> menu);
+  // Shows the space buttons that fit in the row or the column, and the
+  // overflow button when some do not.
   void UpdateOverflow();
 
   const raw_ptr<BrowserWindowInterface> browser_;
@@ -98,7 +112,7 @@ class SpaceSwitcher : public views::BoxLayoutView,
   raw_ptr<views::View> overflow_button_ = nullptr;
   raw_ptr<views::View> new_space_button_ = nullptr;
   bool narrow_ = false;
-  // The indexes of the spaces that do not fit in the row.
+  // The indexes of the spaces that do not fit in the bar.
   std::vector<size_t> hidden_spaces_;
 
   // The open menu, of a space or of the new item button.

@@ -162,6 +162,7 @@ void WalkItem(const std::string& item_id,
 
 struct SpaceInfo {
   std::string id;
+  std::string title;
   std::string pinned_container_id;
 };
 
@@ -183,6 +184,10 @@ std::vector<SpaceInfo> ParseSpaces(const base::ListValue* spaces_list) {
 
     SpaceInfo space;
     space.id = *space_id;
+
+    if (const auto* title = space_dict->FindString("title")) {
+      space.title = *title;
+    }
 
     const auto* container_ids = space_dict->FindList("containerIDs");
     if (container_ids) {
@@ -318,9 +323,10 @@ void ArcSidebarImporter::ImportBookmarksImpl() {
 
     std::vector<std::u16string> path_parts;
     if (multiple_spaces) {
-      std::string space_name = space.id;
-      if (space_name.contains("defaultPersonalSpaceID")) {
-        space_name = "Personal";
+      std::string space_name = space.title;
+      if (space_name.empty()) {
+        space_name = space.id.contains("defaultPersonalSpaceID") ? "Personal"
+                                                                 : space.id;
       }
       path_parts.push_back(base::UTF8ToUTF16(space_name));
     }

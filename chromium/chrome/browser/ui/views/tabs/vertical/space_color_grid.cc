@@ -6,12 +6,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 
+#include "base/i18n/number_formatting.h"
 #include "base/i18n/rtl.h"
+#include "base/numerics/safe_conversions.h"
+#include "base/strings/strcat.h"
 #include "base/time/time.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/grit/generated_resources.h"
+#include "components/strings/grit/components_strings.h"
 #include "ui/accessibility/ax_enums.mojom.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
@@ -20,6 +27,7 @@
 #include "ui/gfx/animation/animation.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
+#include "ui/strings/grit/ui_strings.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
@@ -90,6 +98,52 @@ SkColor GetShownColor(const SpaceColor& color,
   return IsNeutral(color)
              ? color_provider->GetColor(ui::kColorSysOnSurfaceSubtle)
              : SpaceTheme::GetSeedColor(color);
+}
+
+// The name of the color a hue, from 0 to 359 degrees, looks like.
+int GetHueNameId(int hue) {
+  if (hue < 17) {
+    return IDS_TAB_GROUP_COLOR_PINK;
+  }
+  if (hue < 32) {
+    return IDS_TAB_GROUP_COLOR_RED;
+  }
+  if (hue < 75) {
+    return IDS_TAB_GROUP_COLOR_ORANGE;
+  }
+  if (hue < 120) {
+    return IDS_TAB_GROUP_COLOR_YELLOW;
+  }
+  if (hue < 175) {
+    return IDS_TAB_GROUP_COLOR_GREEN;
+  }
+  if (hue < 230) {
+    return IDS_TAB_GROUP_COLOR_CYAN;
+  }
+  if (hue < 290) {
+    return IDS_TAB_GROUP_COLOR_BLUE;
+  }
+  if (hue < 335) {
+    return IDS_TAB_GROUP_COLOR_PURPLE;
+  }
+  return IDS_TAB_GROUP_COLOR_PINK;
+}
+
+// What a screen reader says for `color`: a name, the hue in degrees and the
+// intensity. Colors next to each other often share a name, so the numbers tell
+// them apart.
+std::u16string GetColorDescription(const SpaceColor& color) {
+  if (IsNeutral(color)) {
+    return l10n_util::GetStringUTF16(IDS_SPACE_COLOR_DEFAULT);
+  }
+  // The arrow keys may step past either end of the circle.
+  const int hue = (base::ClampRound(color.hue) % 360 + 360) % 360;
+  const int intensity = base::ClampRound(color.intensity * 100);
+  return l10n_util::GetStringFUTF16(
+      IDS_CONCAT_THREE_STRINGS_WITH_COMMA,
+      l10n_util::GetStringUTF16(GetHueNameId(hue)),
+      base::StrCat({base::FormatNumber(hue), u"\u00B0"}),
+      base::FormatPercent(intensity));
 }
 
 }  // namespace
@@ -290,6 +344,8 @@ void SpaceColorGrid::Pick(const SpaceColor& color, bool slide, bool notify) {
     handle_animation_.Reset(1);
   }
   SchedulePaint();
+  // This also sends the value change event.
+  GetViewAccessibility().SetValue(GetColorDescription(color));
   if (notify) {
     picked_callback_.Run(IsNeutral(color) ? std::nullopt
                                           : std::optional<SpaceColor>(color));

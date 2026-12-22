@@ -32,11 +32,14 @@
 #include "chrome/browser/ui/views/tabs/vertical/space_menu.h"
 #include "chrome/grit/generated_resources.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/base/menu_source_utils.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
+#include "ui/events/event.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/color_utils.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/vector_icon_types.h"
@@ -46,6 +49,7 @@
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/menu/menu_types.h"
 #include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
 
 namespace {
 
@@ -77,13 +81,14 @@ void PaintChip(views::View* button, gfx::Canvas* canvas, ui::ColorId color_id) {
 // The glyphs of spaces that are not shown fade, so the shown space stands
 // out without a fill behind it.
 constexpr SkAlpha kHiddenSpaceAlpha = 0x73;
-// A space with a color keeps it on its faded mark, so the color helps find it.
-constexpr SkAlpha kHiddenColoredSpaceAlpha = 0x66;
 constexpr int kBarIconSize = 16;
 // A space without an icon shows a dot, of about the ink area of an icon.
 constexpr int kDotDiameter = 8;
 // A crowded row narrows the marks down to this width before it hides any.
 constexpr int kMinimumMarkWidth = 18;
+// The column of the rail takes at most this fraction of the window height, so
+// the tabs above it keep their room.
+constexpr int kRailHeightDivisor = 3;
 
 // The mark of a space in the bar: its icon, or a dot without one. Its name
 // shows as a tooltip. Dragging the mark along
@@ -103,6 +108,7 @@ class SpaceButton : public views::Button {
     views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
                                                   GetChipRadius());
     UpdateName();
+    GetViewAccessibility().SetIsSelected(selected_);
     width_ = GetBarButtonSize();
     // The dot and the chip take the new color of the space.
     theme_subscription_ = SpaceTheme::From(space)->RegisterChangedCallback(
@@ -133,6 +139,7 @@ class SpaceButton : public views::Button {
   }
 
   bool selected() const { return selected_; }
+  bool dragging() const { return dragging_; }
 
   void SetMarkWidth(int width) {
     if (width_ == width) {
@@ -151,7 +158,7 @@ class SpaceButton : public views::Button {
 
   bool OnMousePressed(const ui::MouseEvent& event) override {
     press_point_ = event.location();
-    dragging_ = false;
+    CancelDrag();
     return views::Button::OnMousePressed(event);
   }
 
@@ -180,12 +187,49 @@ class SpaceButton : public views::Button {
   }
 
   void OnMouseCaptureLost() override {
-    dragging_ = false;
+    CancelDrag();
     views::Button::OnMouseCaptureLost();
   }
 
+  void VisibilityChanged(views::View* starting_from, bool is_visible) override {
+    // A hidden mark gets no release.
+    if (!is_visible) {
+      CancelDrag();
+    }
+    views::Button::VisibilityChanged(starting_from, is_visible);
+  }
+
+  // The marks go back to the order of the spaces.
+  void CancelDrag() {
+    if (dragging_) {
+      dragging_ = false;
+      switcher_->ScheduleUpdateButtons();
+    }
+  }
+
+  // The color behind the mark: the frame, under the chip when there is one.
+  // The background of an inactive tab is transparent in most themes, so it does
+  // not tell what shows behind the mark.
+  SkColor GetMarkBackground() const {
+    const ui::ColorProvider* const colors = GetColorProvider();
+    const SkColor frame_color =
+        colors->GetColor(GetWidget()->ShouldPaintAsActive()
+                             ? ui::kColorFrameActive
+                             : ui::kColorFrameInactive);
+    if (!HasChip()) {
+      return frame_color;
+    }
+    return color_utils::GetResultingPaintColor(
+        colors->GetColor(kColorTabBackgroundInactiveHoverFrameActive),
+        frame_color);
+  }
+
+  bool HasChip() const {
+    return GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+  }
+
   void PaintButtonContents(gfx::Canvas* canvas) override {
-    if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
+    if (HasChip()) {
       PaintChip(this, canvas, kColorTabBackgroundInactiveHoverFrameActive);
     }
     if (!space_) {
@@ -197,13 +241,21 @@ class SpaceButton : public views::Button {
     // A space with a color shows it on its mark, at full strength when it is
     // the shown space, so its mark keeps one look in both states.
     const std::optional<SpaceColor> color = theme->color();
+    const SkColor background = GetMarkBackground();
     SkColor glyph_color =
-        color ? SpaceTheme::GetSeedColor(*color)
+        color ? SpaceTheme::GetMarkColor(*color, background)
               : GetColorProvider()->GetColor(
                     kColorTabForegroundActiveFrameActive);
     if (!selected_) {
-      glyph_color = SkColorSetA(
-          glyph_color, color ? kHiddenColoredSpaceAlpha : kHiddenSpaceAlpha);
+      // A colored mark fades only as far as it still shows. The fade is an
+      // alpha, because an emoji takes nothing else from the color.
+      const SkAlpha hidden_alpha =
+          color ? color_utils::BlendForMinContrast(
+                      background, background, glyph_color,
+                      color_utils::kMinimumVisibleContrastRatio)
+                      .alpha
+                : kHiddenSpaceAlpha;
+      glyph_color = SkColorSetA(glyph_color, hidden_alpha);
     }
     if (HasSpaceIcon(theme->icon())) {
       PaintSpaceIcon(canvas, GetLocalBounds(), theme->icon(), kBarIconSize,
@@ -294,21 +346,27 @@ void SpaceSwitcher::OnSpaceDragged(views::View* button,
   // right.
   const bool reversed = horizontal && base::i18n::IsRTL();
   const int position = horizontal ? point.x() : point.y();
+  const size_t current = GetIndexOf(button).value();
   size_t index = 0;
+  bool passed_a_mark = false;
   for (size_t i = 0; i < spaces_.size(); ++i) {
     views::View* const other = children()[i];
-    if (other == button) {
+    // A mark in the overflow menu has no place in the bar.
+    if (other == button || !other->GetVisible()) {
       continue;
     }
     const gfx::Point center = other->GetMirroredBounds().CenterPoint();
     const int other_position = horizontal ? center.x() : center.y();
-    if (reversed ? position < other_position : position > other_position) {
-      ++index;
+    const bool is_before =
+        reversed ? position < other_position : position > other_position;
+    if (is_before) {
+      // The place after `other`, once `button` has left its own.
+      index = i > current ? i : i + 1;
     }
+    passed_a_mark |= is_before != (i < current);
   }
 
-  const size_t current = GetIndexOf(button).value();
-  if (index == current) {
+  if (!passed_a_mark) {
     return;
   }
   ReorderChildView(button, index);
@@ -320,14 +378,24 @@ void SpaceSwitcher::OnSpaceDragged(views::View* button,
 void SpaceSwitcher::OnSpaceDropped(views::View* button) {
   const size_t index = GetIndexOf(button).value();
   if (spaces_[index]) {
-    spaces::MoveSpace(spaces_[index].get(), index);
+    // Spaces that closed during the drag still have a mark.
+    const size_t place = std::ranges::count_if(
+        spaces_.begin(), spaces_.begin() + index,
+        [](const base::WeakPtr<BrowserWindowInterface>& space) {
+          return !!space;
+        });
+    spaces::MoveSpace(spaces_[index].get(), place);
   }
+  // The hidden spaces are listed by index.
+  UpdateOverflow();
+  // Runs after the task that gives the spaces of the window the new order.
+  ScheduleUpdateButtons();
 }
 
 void SpaceSwitcher::VisibilityChanged(views::View* starting_from,
                                       bool is_visible) {
   if (is_visible) {
-    UpdateButtons();
+    UpdateButtonsIfNeeded();
   }
 }
 
@@ -343,6 +411,18 @@ void SpaceSwitcher::OnBoundsChanged(const gfx::Rect& previous_bounds) {
   UpdateOverflow();
 }
 
+bool SpaceSwitcher::GetNeedsNotificationWhenVisibleBoundsChange() const {
+  return true;
+}
+
+void SpaceSwitcher::OnVisibleBoundsChanged() {
+  // The column keeps its own size when the window gets higher or lower: only
+  // its place in the window changes.
+  if (GetOrientation() == views::BoxLayout::Orientation::kVertical) {
+    UpdateOverflow();
+  }
+}
+
 // static
 int SpaceSwitcher::GetButtonSize() {
   return GetBarButtonSize();
@@ -352,6 +432,11 @@ void SpaceSwitcher::SetNarrow(bool narrow) {
   narrow_ = narrow;
   if (new_space_button_) {
     new_space_button_->SetVisible(!narrow_);
+  }
+  // The height of the column does not wait for a layout; the row needs its
+  // new width.
+  if (narrow_) {
+    UpdateOverflow();
   }
 }
 
@@ -387,6 +472,19 @@ void SpaceSwitcher::UpdateOverflow() {
     }
     SetInsideBorderInsets(
         gfx::Insets::TLBR(0, (full_width - mark_width) / 2, 0, 0));
+  } else {
+    // The marks of the column stay on the axis of the tab icons.
+    SetInsideBorderInsets(gfx::Insets());
+    if (GetWidget()) {
+      const int room =
+          GetWidget()->GetRootView()->height() / kRailHeightDivisor;
+      const int fitting_count =
+          room / (GetBarButtonSize() + GetBetweenChildSpacing());
+      if (count > fitting_count) {
+        // The overflow button takes the last place.
+        shown_count = std::max(1, fitting_count - 1);
+      }
+    }
   }
   int selected_index = -1;
   for (int i = 0; i < count; ++i) {
@@ -411,13 +509,20 @@ void SpaceSwitcher::UpdateOverflow() {
   overflow_button_->SetVisible(!hidden_spaces_.empty());
 }
 
-void SpaceSwitcher::ShowHiddenSpaces(views::View* button) {
-  menu_ = std::make_unique<SpaceMenu>(browser_.get(), button,
-                                      SpaceMenu::Kind::kHiddenSpaces);
+void SpaceSwitcher::SetMenu(std::unique_ptr<SpaceMenu> menu) {
+  menu_ = std::move(menu);
+  menu_->set_closed_callback(
+      base::BindRepeating(&SpaceSwitcher::ScheduleUpdateButtons,
+                          weak_ptr_factory_.GetWeakPtr()));
+}
+
+void SpaceSwitcher::ShowHiddenSpaces(views::View* button,
+                                     ui::mojom::MenuSourceType source_type) {
+  SetMenu(std::make_unique<SpaceMenu>(browser_.get(), button,
+                                      SpaceMenu::Kind::kHiddenSpaces));
   menu_->set_hidden_spaces(hidden_spaces_);
   menu_->Run(button->GetBoundsInScreen(),
-             views::MenuAnchorPosition::kBubbleTopRight,
-             ui::mojom::MenuSourceType::kMouse);
+             views::MenuAnchorPosition::kBubbleTopRight, source_type);
 }
 
 void SpaceSwitcher::UpdateButtons() {
@@ -445,8 +550,10 @@ void SpaceSwitcher::UpdateButtons() {
   auto overflow_button =
       std::make_unique<BarIconButton>(kChevronRightIcon, IDS_MORE_SPACES);
   overflow_button->SetCallback(base::BindRepeating(
-      [](SpaceSwitcher* switcher, views::View* button) {
-        switcher->ShowHiddenSpaces(button);
+      [](SpaceSwitcher* switcher, views::View* button,
+         const ui::Event& event) {
+        switcher->ShowHiddenSpaces(button,
+                                   ui::GetMenuSourceTypeForEvent(event));
       },
       base::Unretained(this), base::Unretained(overflow_button.get())));
   overflow_button_ = AddChildView(std::move(overflow_button));
@@ -457,8 +564,10 @@ void SpaceSwitcher::UpdateButtons() {
   auto new_space_button =
       std::make_unique<BarIconButton>(kAddIcon, IDS_NEW_SPACE);
   new_space_button->SetCallback(base::BindRepeating(
-      [](SpaceSwitcher* switcher, views::View* button) {
-        switcher->ShowNewItemMenu(button);
+      [](SpaceSwitcher* switcher, views::View* button,
+         const ui::Event& event) {
+        switcher->ShowNewItemMenu(button,
+                                  ui::GetMenuSourceTypeForEvent(event));
       },
       base::Unretained(this), base::Unretained(new_space_button.get())));
   new_space_button_ = AddChildView(std::move(new_space_button));
@@ -466,12 +575,44 @@ void SpaceSwitcher::UpdateButtons() {
   UpdateOverflow();
 }
 
+bool SpaceSwitcher::IsInteracting() const {
+  if (menu_ && menu_->IsShowing()) {
+    return true;
+  }
+  return std::ranges::any_of(children(), [](const views::View* child) {
+    const auto* const button = views::AsViewClass<SpaceButton>(child);
+    return button && button->dragging();
+  });
+}
+
+void SpaceSwitcher::UpdateButtonsIfNeeded() {
+  if (IsInteracting()) {
+    return;
+  }
+  std::vector<BrowserWindowInterface*> spaces = spaces::GetSpaces(browser_);
+  // A single space has no mark.
+  if (spaces.size() < 2) {
+    spaces.clear();
+  }
+  const bool same_spaces = std::ranges::equal(
+      spaces, spaces_, {}, {},
+      [](const base::WeakPtr<BrowserWindowInterface>& space) {
+        return space.get();
+      });
+  if (new_space_button_ && same_spaces) {
+    // The place of a space and the number of profiles show in the names.
+    UpdateNames();
+    return;
+  }
+  UpdateButtons();
+}
+
 void SpaceSwitcher::ScheduleUpdateButtons() {
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
                      [](base::WeakPtr<SpaceSwitcher> switcher) {
                        if (switcher && switcher->IsDrawn()) {
-                         switcher->UpdateButtons();
+                         switcher->UpdateButtonsIfNeeded();
                        }
                      },
                      weak_ptr_factory_.GetWeakPtr()));
@@ -494,18 +635,18 @@ void SpaceSwitcher::ShowContextMenuForViewImpl(
   if (!space) {
     return;
   }
-  menu_ = std::make_unique<SpaceMenu>(space.get(), source,
-                                      SpaceMenu::Kind::kSpace);
+  SetMenu(std::make_unique<SpaceMenu>(space.get(), source,
+                                      SpaceMenu::Kind::kSpace));
   menu_->Run(gfx::Rect(point, gfx::Size()),
              views::MenuAnchorPosition::kTopLeft, source_type);
 }
 
-void SpaceSwitcher::ShowNewItemMenu(views::View* button) {
-  menu_ = std::make_unique<SpaceMenu>(browser_.get(), button,
-                                      SpaceMenu::Kind::kNewItem);
+void SpaceSwitcher::ShowNewItemMenu(views::View* button,
+                                    ui::mojom::MenuSourceType source_type) {
+  SetMenu(std::make_unique<SpaceMenu>(browser_.get(), button,
+                                      SpaceMenu::Kind::kNewItem));
   menu_->Run(button->GetBoundsInScreen(),
-             views::MenuAnchorPosition::kBubbleTopRight,
-             ui::mojom::MenuSourceType::kMouse);
+             views::MenuAnchorPosition::kBubbleTopRight, source_type);
 }
 
 BEGIN_METADATA(SpaceSwitcher)

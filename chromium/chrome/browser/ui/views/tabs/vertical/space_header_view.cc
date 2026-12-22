@@ -28,10 +28,12 @@
 #include "chrome/grit/generated_resources.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/base/menu_source_utils.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/mojom/menu_source_type.mojom.h"
 #include "ui/color/color_provider.h"
 #include "ui/color/color_id.h"
+#include "ui/compositor/layer.h"
 #include "ui/events/event.h"
 #include "ui/events/event_handler.h"
 #include "ui/events/keycodes/keyboard_codes.h"
@@ -193,6 +195,9 @@ std::unique_ptr<views::ImageButton> MakeIconButton(
                         kColorTabForegroundInactiveFrameActive,
                         kColorTabForegroundActiveFrameActive));
   button->SetTooltipText(l10n_util::GetStringUTF16(tooltip_id));
+  // The header fades the button out at rest through its layer.
+  button->SetPaintToLayer();
+  button->layer()->SetFillsBoundsOpaquely(false);
   return button;
 }
 
@@ -242,6 +247,11 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
       base::BindRepeating(&SpaceHeaderView::OnMenuPressed,
                           base::Unretained(this)),
       views::kMoreHorizIcon, IDS_SPACE_OPTIONS));
+  // The menu key goes to the focused view only, not to its parents.
+  for (views::Button* const button :
+       {icon_button_.get(), color_button_.get(), menu_button_.get()}) {
+    button->set_context_menu_controller(this);
+  }
   // "..." is centered on the close buttons of the tabs, which sit this far in
   // from the right edge of a tab.
   constexpr int kTabCloseCenterInset = 15;
@@ -257,6 +267,11 @@ SpaceHeaderView::SpaceHeaderView(BrowserWindowInterface* space)
                                       SpaceMenu::Kind::kSpace);
   sidebar_menu_ =
       std::make_unique<SpaceMenu>(space, this, SpaceMenu::Kind::kSidebar);
+  // The menu of the sidebar is not the header's: it leaves the header at rest.
+  for (SpaceMenu* const menu : {picker_menu_.get(), menu_.get()}) {
+    menu->set_closed_callback(base::BindRepeating(
+        &SpaceHeaderView::UpdateButtonsVisibility, base::Unretained(this)));
+  }
   // The icon may come or go.
   theme_subscription_ = SpaceTheme::From(space)->RegisterChangedCallback(
       base::BindRepeating(&SpaceHeaderView::Update, base::Unretained(this)));
@@ -312,13 +327,20 @@ void SpaceHeaderView::UpdateName(BrowserWindowInterface* space) {
 }
 
 // static
+void SpaceHeaderView::UpdateSpaceBar(BrowserWindowInterface* space) {
+  if (SpaceSwitcher* const switcher =
+          FindView<SpaceSwitcher>(space, /*drawn_only=*/false)) {
+    switcher->ScheduleUpdateButtons();
+  }
+}
+
+// static
 bool SpaceHeaderView::ShowColorPicker(BrowserWindowInterface* space) {
   SpaceHeaderView* const header = FindHeader(space);
   if (!header) {
     return false;
   }
-  header->UpdateButtonsVisibility();
-  header->picker_menu_->ShowThemeBubble();
+  header->OnColorPressed();
   return true;
 }
 
@@ -328,8 +350,29 @@ bool SpaceHeaderView::ShowIconPicker(BrowserWindowInterface* space) {
   if (!header) {
     return false;
   }
-  header->picker_menu_->ShowIconBubble();
+  header->OnIconPressed();
   return true;
+}
+
+bool SpaceHeaderView::GetActive() const {
+  const views::FocusManager* const focus_manager = GetFocusManager();
+  return hovered_ ||
+         (focus_manager && Contains(focus_manager->GetFocusedView())) ||
+         picker_menu_->IsShowing() || menu_->IsShowing();
+}
+
+void SpaceHeaderView::AddedToWidget() {
+  views::View::AddedToWidget();
+  if (views::FocusManager* const focus_manager = GetFocusManager()) {
+    focus_manager->AddFocusChangeListener(this);
+  }
+}
+
+void SpaceHeaderView::RemovedFromWidget() {
+  if (views::FocusManager* const focus_manager = GetFocusManager()) {
+    focus_manager->RemoveFocusChangeListener(this);
+  }
+  views::View::RemovedFromWidget();
 }
 
 void SpaceHeaderView::OnMouseEntered(const ui::MouseEvent& event) {
@@ -376,9 +419,9 @@ void SpaceHeaderView::OnPressInWindow(const gfx::Point& point_in_screen) {
 
 void SpaceHeaderView::OnPaint(gfx::Canvas* canvas) {
   views::View::OnPaint(canvas);
-  // The row fill shows under the pointer and while the name is edited, so
-  // the edit mode shows where the field ends.
-  if (!hovered_ && !name_->HasFocus()) {
+  // The row fill shows while the header is active. While the name is edited, it
+  // shows where the field ends.
+  if (!GetActive()) {
     return;
   }
   const int padding =
@@ -422,7 +465,7 @@ bool SpaceHeaderView::HandleKeyEvent(views::Textfield* sender,
     pick_icon_after_naming_ = false;
     FocusPage();
     if (pick_icon) {
-      picker_menu_->ShowIconBubble();
+      OnIconPressed();
     }
     return true;
   }
@@ -474,15 +517,21 @@ void SpaceHeaderView::OnViewBlurred(views::View* observed_view) {
   UpdateButtonsVisibility();
 }
 
+void SpaceHeaderView::OnDidChangeFocus(views::View* focused_before,
+                                       views::View* focused_now) {
+  UpdateButtonsVisibility();
+}
+
 void SpaceHeaderView::ShowContextMenuForViewImpl(
     views::View* source,
     const gfx::Point& point,
     ui::mojom::MenuSourceType source_type) {
   // The header has the menu of its space; the rest of the sidebar has the
   // menu of the sidebar.
-  SpaceMenu* const menu = source == this ? menu_.get() : sidebar_menu_.get();
+  SpaceMenu* const menu = Contains(source) ? menu_.get() : sidebar_menu_.get();
   menu->Run(gfx::Rect(point, gfx::Size()), views::MenuAnchorPosition::kTopLeft,
             source_type);
+  UpdateButtonsVisibility();
 }
 
 void SpaceHeaderView::Update() {
@@ -507,12 +556,16 @@ void SpaceHeaderView::Update() {
 }
 
 void SpaceHeaderView::UpdateButtonsVisibility() {
-  // At rest the header is the icon and the name, both quiet. Under the
-  // pointer, or while the name is edited, it comes up and shows its buttons.
-  const bool active = hovered_ || name_->HasFocus();
+  // At rest the header is the icon and the name, both quiet. While the user is
+  // busy with it, it comes up and shows its buttons.
+  const bool active = GetActive();
   static_cast<SpaceIconButton*>(icon_button_.get())->SetActive(active);
-  color_button_->SetVisible(active);
-  menu_button_->SetVisible(active);
+  for (views::Button* const button :
+       {color_button_.get(), menu_button_.get()}) {
+    button->layer()->SetOpacity(active ? 1.0f : 0.0f);
+    // A touch, which has no hover before it, must not press an unseen button.
+    button->SetCanProcessEventsWithinSubtree(active);
+  }
   name_->SetTextColorId(active ? kColorTabForegroundActiveFrameActive
                                : kColorTabForegroundInactiveFrameActive);
   icon_button_->SchedulePaint();
@@ -545,17 +598,21 @@ void SpaceHeaderView::FocusPage() {
 
 void SpaceHeaderView::OnIconPressed() {
   picker_menu_->ShowIconBubble();
+  UpdateButtonsVisibility();
 }
 
 void SpaceHeaderView::OnColorPressed() {
   picker_menu_->ShowThemeBubble();
+  UpdateButtonsVisibility();
 }
 
-void SpaceHeaderView::OnMenuPressed() {
+void SpaceHeaderView::OnMenuPressed(const ui::Event& event) {
   menu_->Run(menu_button_->GetAnchorBoundsInScreen(),
              views::MenuAnchorPosition::kTopRight,
-             ui::mojom::MenuSourceType::kNone);
+             ui::GetMenuSourceTypeForEvent(event));
+  UpdateButtonsVisibility();
 }
 
 BEGIN_METADATA(SpaceHeaderView)
+ADD_READONLY_PROPERTY_METADATA(bool, Active)
 END_METADATA

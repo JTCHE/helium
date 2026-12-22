@@ -13,11 +13,16 @@
 #include "ui/events/event_handler.h"
 #include "ui/views/context_menu_controller.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/view.h"
 #include "ui/views/view_observer.h"
 
 class BrowserWindowInterface;
 class SpaceMenu;
+
+namespace ui {
+class Event;
+}  // namespace ui
 
 namespace views {
 class Button;
@@ -31,6 +36,7 @@ class Textfield;
 class SpaceHeaderView : public views::View,
                         public views::TextfieldController,
                         public views::ContextMenuController,
+                        public views::FocusChangeListener,
                         public views::ViewObserver {
   METADATA_HEADER(SpaceHeaderView, views::View)
 
@@ -50,12 +56,22 @@ class SpaceHeaderView : public views::View,
   // Shows the current name of `space` in its header, as after a restore.
   static void UpdateName(BrowserWindowInterface* space);
 
+  // Brings the marks of the space bar of `space` in line with the spaces of its
+  // window, as after a reorder in another window.
+  static void UpdateSpaceBar(BrowserWindowInterface* space);
+
   // Opens the color picker of `space` at its header. Returns false if the
   // space shows no header.
   static bool ShowColorPicker(BrowserWindowInterface* space);
   static bool ShowIconPicker(BrowserWindowInterface* space);
 
+  // True while the user is busy with the header: the pointer is over it, the
+  // focus is in it, or its menu or one of its pickers is open.
+  bool GetActive() const;
+
   // views::View:
+  void AddedToWidget() override;
+  void RemovedFromWidget() override;
   void OnMouseEntered(const ui::MouseEvent& event) override;
   void OnMouseExited(const ui::MouseEvent& event) override;
   bool OnMousePressed(const ui::MouseEvent& event) override;
@@ -80,6 +96,10 @@ class SpaceHeaderView : public views::View,
   void OnViewBlurred(views::View* observed_view) override;
   void OnViewBoundsChanged(views::View* observed_view) override;
 
+  // views::FocusChangeListener:
+  void OnDidChangeFocus(views::View* focused_before,
+                        views::View* focused_now) override;
+
   // views::ContextMenuController:
   void ShowContextMenuForViewImpl(
       views::View* source,
@@ -88,8 +108,8 @@ class SpaceHeaderView : public views::View,
 
   // Shows the name the space has now.
   void Update();
-  // The buttons show while the pointer is over the header or the name is
-  // edited.
+  // The buttons show while the header is active. At rest they are transparent,
+  // not hidden, so the keyboard still reaches them.
   void UpdateButtonsVisibility();
   // Saves the edited name; an empty name gives back the default name.
   void CommitName();
@@ -98,7 +118,7 @@ class SpaceHeaderView : public views::View,
 
   void OnIconPressed();
   void OnColorPressed();
-  void OnMenuPressed();
+  void OnMenuPressed(const ui::Event& event);
 
   const raw_ptr<BrowserWindowInterface> space_;
   raw_ptr<views::Textfield> name_ = nullptr;

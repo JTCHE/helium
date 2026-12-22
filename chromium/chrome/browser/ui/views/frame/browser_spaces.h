@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "components/tabs/public/tab_interface.h"
+
 class BrowserWindowInterface;
 
 namespace base {
@@ -59,12 +61,23 @@ std::vector<BrowserWindowInterface*> GetSpaces(BrowserWindowInterface* browser);
 // Shows `space` in its window.
 void ShowSpace(BrowserWindowInterface* space);
 
+// Whether the window of `browser` shows `browser`, and not another space. True
+// for a browser that shares its window with no other.
+bool IsShownSpace(BrowserWindowInterface* browser);
+
+// Moves `tabs`, which are in one browser, to the end of `space`, and leaves the
+// shown space as it is. Pinned tabs stay, as the spaces of a profile share
+// them. In a space with another profile the tabs open again from their address.
+void MoveTabsToSpace(const std::vector<tabs::TabHandle>& tabs,
+                     BrowserWindowInterface* space);
+
 // The name that stands for `space`: the name the user gave it, else "Space"
 // and its number in the window. The name of a space is the user title of its browser, see
 // chrome::PromptToNameWindow().
 std::u16string GetSpaceName(BrowserWindowInterface* space);
 
-// The icon that stands for `space`: the avatar of its profile.
+// The mark that stands for `space` in a menu: its icon or emoji, else a dot, in
+// the color of the space.
 ui::ImageModel GetSpaceIcon(BrowserWindowInterface* space);
 
 }  // namespace spaces

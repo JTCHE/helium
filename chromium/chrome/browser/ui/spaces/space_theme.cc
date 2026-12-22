@@ -15,6 +15,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "third_party/material_color_utilities/src/cpp/cam/hct.h"
 #include "ui/color/color_provider_key.h"
+#include "ui/gfx/color_utils.h"
 
 DEFINE_USER_DATA(SpaceTheme);
 
@@ -32,9 +33,23 @@ constexpr double kUnreachableChroma = 200.0;
 // the color in a picker, so it is the same for every hue, and the colors of the
 // picker differ only in hue and chroma.
 constexpr double kSeedTone = 65.0;
+// The tones of a mark on a light and on a dark background. A background nearer
+// to the middle moves the tone further away from it, in steps.
+constexpr double kMarkToneOnLight = 40.0;
+constexpr double kMarkToneOnDark = 80.0;
+constexpr double kMarkToneStep = 5.0;
 // The intensity of a color saved before colors had one, which matches how
 // those colors looked.
 constexpr float kSavedHueIntensity = 0.4f;
+
+SkColor GetColorWithTone(const SpaceColor& color, double tone) {
+  const double maximum_chroma =
+      material_color_utilities::Hct(color.hue, kUnreachableChroma, tone)
+          .get_chroma();
+  const double chroma =
+      kMinimumChroma + (maximum_chroma - kMinimumChroma) * color.intensity;
+  return material_color_utilities::Hct(color.hue, chroma, tone).ToInt();
+}
 
 }  // namespace
 
@@ -55,12 +70,22 @@ const SpaceTheme* SpaceTheme::From(const BrowserWindowInterface* browser) {
 
 // static
 SkColor SpaceTheme::GetSeedColor(const SpaceColor& color) {
-  const double maximum_chroma =
-      material_color_utilities::Hct(color.hue, kUnreachableChroma, kSeedTone)
-          .get_chroma();
-  const double chroma =
-      kMinimumChroma + (maximum_chroma - kMinimumChroma) * color.intensity;
-  return material_color_utilities::Hct(color.hue, chroma, kSeedTone).ToInt();
+  return GetColorWithTone(color, kSeedTone);
+}
+
+// static
+SkColor SpaceTheme::GetMarkColor(const SpaceColor& color, SkColor background) {
+  const bool on_dark = color_utils::IsDark(background);
+  const double tone_step = on_dark ? kMarkToneStep : -kMarkToneStep;
+  double tone = on_dark ? kMarkToneOnDark : kMarkToneOnLight;
+  SkColor mark_color = GetColorWithTone(color, tone);
+  while (tone > 0.0 && tone < 100.0 &&
+         color_utils::GetContrastRatio(mark_color, background) <
+             color_utils::kMinimumVisibleContrastRatio) {
+    tone += tone_step;
+    mark_color = GetColorWithTone(color, tone);
+  }
+  return mark_color;
 }
 
 void SpaceTheme::SetColor(std::optional<SpaceColor> color) {

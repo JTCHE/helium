@@ -6,9 +6,11 @@
 #define CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_MENU_H_
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
@@ -58,6 +60,16 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
            views::MenuAnchorPosition anchor_position,
            ui::mojom::MenuSourceType source_type);
 
+  // True while the menu runs or a picker it opened is open.
+  bool IsShowing() const;
+
+  // Runs after the menu closes, with or without a pick, and after a picker
+  // closes. A pick may have opened a picker, so read `IsShowing()` in it. Set
+  // it before `Run()`. It must not destroy this menu.
+  void set_closed_callback(base::RepeatingClosure callback) {
+    closed_callback_ = std::move(callback);
+  }
+
   // The indexes of the spaces, in the window's order, that the bar hides.
   void set_hidden_spaces(std::vector<size_t> indexes) {
     hidden_spaces_ = std::move(indexes);
@@ -94,9 +106,14 @@ class SpaceMenu : public ui::SimpleMenuModel::Delegate,
   ui::SimpleMenuModel menu_model_{this};
   ui::SimpleMenuModel options_menu_model_{this};
   ui::SimpleMenuModel profile_menu_model_{this};
+  ui::SimpleMenuModel archive_menu_model_{this};
   // The profiles the space can take, in the order of the profile menu.
   std::vector<base::FilePath> profile_paths_;
   std::vector<size_t> hidden_spaces_;
+  // The spaces the hidden spaces menu lists, in its order. Spaces may open or
+  // close while the menu is open.
+  std::vector<base::WeakPtr<BrowserWindowInterface>> listed_spaces_;
+  base::RepeatingClosure closed_callback_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
 
   // The widget goes before the bubble, which is its delegate.

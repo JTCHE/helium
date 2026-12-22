@@ -49,6 +49,28 @@ source_set("space_theme") {
   ]
 }
 
+source_set("tab_archiver") {
+  sources = [
+    "tab_archiver.cc",
+    "tab_archiver.h",
+  ]
+  deps = [
+    ":space_group",
+    "//base",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui:browser_commands",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_enums",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/views/tabs/dragging",
+    "//components/pref_registry",
+    "//components/prefs",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//ui/views",
+  ]
+}
+
 source_set("command_bar_state") {
   sources = [
     "command_bar_state.cc",

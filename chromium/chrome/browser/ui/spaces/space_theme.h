@@ -50,6 +50,11 @@ class SpaceTheme {
   // for it in a picker.
   static SkColor GetSeedColor(const SpaceColor& color);
 
+  // `color` for a mark painted on `background`, which must be opaque: darker
+  // than a light background and lighter than a dark one, so that the mark
+  // always shows.
+  static SkColor GetMarkColor(const SpaceColor& color, SkColor background);
+
   std::optional<SpaceColor> color() const { return color_; }
   void SetColor(std::optional<SpaceColor> color);
 

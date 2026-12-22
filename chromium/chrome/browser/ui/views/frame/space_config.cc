@@ -13,15 +13,18 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service.h"
@@ -102,6 +105,19 @@ bool IsStandIn(BrowserWindowInterface* browser) {
 
 std::string GetProfileName(BrowserWindowInterface* browser) {
   return browser->GetProfile()->GetBaseName().AsUTF8Unsafe();
+}
+
+base::FilePath GetProfilePath(const std::string& profile_name) {
+  return g_browser_process->profile_manager()->user_data_dir().Append(
+      base::FilePath::FromUTF8Unsafe(profile_name));
+}
+
+// Whether the user still has the profile, which a deleted one is not.
+bool IsLiveProfile(const std::string& profile_name) {
+  return g_browser_process->profile_manager()
+             ->GetProfileAttributesStorage()
+             .GetProfileAttributesWithPath(GetProfilePath(profile_name)) !=
+         nullptr;
 }
 
 BrowserWidget* GetWidget(BrowserWindowInterface* browser) {
@@ -262,14 +278,17 @@ void ShowIfWanted(BrowserWidget* widget, BrowserWindowInterface* space) {
                      space->GetWeakPtr()));
 }
 
-// Opens the browser of `space_id` in the window of `window`, once the profile
-// of the space is loaded. A browser of the space with another profile, as
-// before the user changed it, gives its tabs and closes.
+// Opens the browser of the space of `key` in the window of `window`, once
+// `profile`, which has the name `profile_name`, is loaded. A browser of the
+// space with another profile, as before the user changed it, gives its tabs and
+// closes. A profile that fails to load is null: the space then goes back to the
+// profile of the browser it still has.
 void OpenSpaceBrowser(base::WeakPtr<BrowserWindowInterface> window,
                       WindowSpace key,
+                      const std::string& profile_name,
                       Profile* profile) {
   PendingSpaces().erase(key);
-  if (!window || !profile) {
+  if (!window) {
     return;
   }
   BrowserWidget* const widget = GetWidget(window.get());
@@ -279,11 +298,10 @@ void OpenSpaceBrowser(base::WeakPtr<BrowserWindowInterface> window,
   }
   const Space space = *found;
   // The profile of the space changed again while this one loaded.
-  if (profile->GetBaseName().AsUTF8Unsafe() != space.profile) {
+  if (profile_name != space.profile) {
     PostSyncWindows();
     return;
   }
-  VLOG(1) << "spaces: opens space " << space.id << " in window " << widget;
   if (FindSpaceBrowser(widget, space)) {
     return;
   }
@@ -293,6 +311,15 @@ void OpenSpaceBrowser(base::WeakPtr<BrowserWindowInterface> window,
       old_browser = browser;
     }
   }
+  if (!profile) {
+    if (old_browser && IsLiveProfile(GetProfileName(old_browser))) {
+      VLOG(1) << "spaces: space " << space.id << " goes back to profile "
+              << GetProfileName(old_browser);
+      GetSpaceStore().SetProfile(space.id, GetProfileName(old_browser));
+    }
+    return;
+  }
+  VLOG(1) << "spaces: opens space " << space.id << " in window " << widget;
 
   BrowserWindowCreateParams params(*profile, /*from_user_gesture=*/false);
   params.space_window_browser = window.get();
@@ -327,6 +354,41 @@ void OpenSpaceBrowser(base::WeakPtr<BrowserWindowInterface> window,
   if (old_browser) {
     old_browser->GetWindow()->Close();
   }
+}
+
+void LoadProfileWithFolder(const base::FilePath& path,
+                           ProfileManager::ProfileLoadedCallback callback,
+                           bool has_folder) {
+  if (!has_folder) {
+    LOG(WARNING) << "spaces: no folder for profile " << path.BaseName();
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  // Null while the browser shuts down.
+  ProfileManager* const profile_manager = g_browser_process->profile_manager();
+  if (profile_manager) {
+    profile_manager->LoadProfileByPath(path, /*incognito=*/false,
+                                       std::move(callback));
+  }
+}
+
+// Loads the profile of a space. The load of a profile whose folder cannot be
+// made never ends upstream: SegregatedPrefStore does not pass the failure on.
+// So the folder is made first, and `callback` gets null when that fails.
+void LoadSpaceProfile(const std::string& name,
+                      ProfileManager::ProfileLoadedCallback callback) {
+  const base::FilePath path = GetProfilePath(name);
+  if (g_browser_process->profile_manager()->GetProfileByPath(path) ||
+      !IsLiveProfile(name)) {
+    LoadProfileWithFolder(path, std::move(callback), /*has_folder=*/true);
+    return;
+  }
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+      base::BindOnce([](const base::FilePath& folder) {
+        return base::CreateDirectory(folder);
+      }, path),
+      base::BindOnce(&LoadProfileWithFolder, path, std::move(callback)));
 }
 
 // Brings one window in line with the store.
@@ -392,7 +454,6 @@ void SyncWindow(BrowserWidget* widget) {
   }
 
   // Spaces the window lacks open, each once its profile is loaded.
-  ProfileManager* const profile_manager = g_browser_process->profile_manager();
   for (const Space& space : store.spaces()) {
     if (std::ranges::contains(kept, space.id, &GetSpaceId)) {
       continue;
@@ -401,12 +462,10 @@ void SyncWindow(BrowserWidget* widget) {
     if (!PendingSpaces().insert(key).second) {
       continue;
     }
-    profile_manager->LoadProfileByPath(
-        profile_manager->user_data_dir().Append(
-            base::FilePath::FromUTF8Unsafe(space.profile)),
-        /*incognito=*/false,
-        base::BindOnce(&OpenSpaceBrowser, browsers.front()->GetWeakPtr(),
-                       key));
+    LoadSpaceProfile(
+        space.profile,
+        base::BindOnce(&OpenSpaceBrowser, browsers.front()->GetWeakPtr(), key,
+                       space.profile));
   }
 
   // The spaces take the order of the store, and its name, color and icon.
@@ -418,6 +477,10 @@ void SyncWindow(BrowserWidget* widget) {
                             index);
     ApplySpace(kept[index], *store.Find(GetSpaceId(kept[index])));
     ShowIfWanted(widget, kept[index]);
+  }
+  // The order may come from another window.
+  for (BrowserWindowInterface* browser : kept) {
+    SpaceHeaderView::UpdateSpaceBar(browser);
   }
 
   // ponytail: a browser whose page refuses to unload stays, and closes at
@@ -615,7 +678,12 @@ void DeleteSpace(BrowserWindowInterface* space) {
   SpaceStore& store = GetSpaceStore();
   const std::string id = GetSpaceId(space);
   const std::optional<size_t> place = store.IndexOf(id);
-  if (store.spaces().size() < 2 || !place) {
+  // A space whose profile is gone has no browser, so it cannot be the one that
+  // stays.
+  if (!place ||
+      std::ranges::none_of(store.spaces(), [&id](const Space& other) {
+        return other.id != id && IsLiveProfile(other.profile);
+      })) {
     return;
   }
   // The browsers of the space keep its place for Ctrl+Shift+T.
