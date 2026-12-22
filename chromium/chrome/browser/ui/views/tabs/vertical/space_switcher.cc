@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -211,16 +212,13 @@ class SpaceButton : public views::Button {
   // The background of an inactive tab is transparent in most themes, so it does
   // not tell what shows behind the mark.
   SkColor GetMarkBackground() const {
-    const ui::ColorProvider* const colors = GetColorProvider();
-    const SkColor frame_color =
-        colors->GetColor(GetWidget()->ShouldPaintAsActive()
-                             ? ui::kColorFrameActive
-                             : ui::kColorFrameInactive);
+    const SkColor frame_color = switcher_->GetFrameColor();
     if (!HasChip()) {
       return frame_color;
     }
     return color_utils::GetResultingPaintColor(
-        colors->GetColor(kColorTabBackgroundInactiveHoverFrameActive),
+        GetColorProvider()->GetColor(
+            kColorTabBackgroundInactiveHoverFrameActive),
         frame_color);
   }
 
@@ -243,7 +241,7 @@ class SpaceButton : public views::Button {
     const std::optional<SpaceColor> color = theme->color();
     const SkColor background = GetMarkBackground();
     SkColor glyph_color =
-        color ? SpaceTheme::GetMarkColor(*color, background)
+        color ? SpaceTheme::GetMarkColor(*color, background, selected_)
               : GetColorProvider()->GetColor(
                     kColorTabForegroundActiveFrameActive);
     if (!selected_) {
@@ -287,8 +285,10 @@ class BarIconButton : public views::Button {
   METADATA_HEADER(BarIconButton, views::Button)
 
  public:
-  BarIconButton(const gfx::VectorIcon& icon, int name_id)
-      : icon_(icon) {
+  BarIconButton(SpaceSwitcher* switcher,
+                const gfx::VectorIcon& icon,
+                int name_id)
+      : switcher_(switcher), icon_(icon) {
     views::FocusRing::Install(this);
     views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
                                                   GetChipRadius());
@@ -315,13 +315,21 @@ class BarIconButton : public views::Button {
     // At rest they are as quiet as the marks of the spaces not shown.
     const SkColor text_color =
         GetColorProvider()->GetColor(kColorTabForegroundActiveFrameActive);
+    const SkColor background = switcher_->GetFrameColor();
+    const SkAlpha visible_alpha =
+        color_utils::BlendForMinContrast(
+            background, background, text_color,
+            color_utils::kMinimumVisibleContrastRatio)
+            .alpha;
+    const SkColor quiet_color =
+        SkColorSetA(text_color, std::max(kHiddenSpaceAlpha, visible_alpha));
     const gfx::ImageSkia image = gfx::CreateVectorIcon(
-        *icon_, kBarIconSize,
-        active ? text_color : SkColorSetA(text_color, kHiddenSpaceAlpha));
+        *icon_, kBarIconSize, active ? text_color : quiet_color);
     canvas->DrawImageInt(image, (width() - image.width()) / 2,
                          (height() - image.height()) / 2);
   }
 
+  const raw_ptr<SpaceSwitcher> switcher_;
   const raw_ref<const gfx::VectorIcon> icon_;
 };
 
@@ -566,7 +574,8 @@ void SpaceSwitcher::UpdateButtons() {
   }
 
   auto overflow_button =
-      std::make_unique<BarIconButton>(kChevronRightIcon, IDS_MORE_SPACES);
+      std::make_unique<BarIconButton>(this, kChevronRightIcon,
+                                      IDS_MORE_SPACES);
   overflow_button->SetCallback(base::BindRepeating(
       [](SpaceSwitcher* switcher, views::View* button,
          const ui::Event& event) {
@@ -582,7 +591,7 @@ void SpaceSwitcher::UpdateButtons() {
   new_space_spacer_->SetVisible(!narrow_);
 
   auto new_space_button =
-      std::make_unique<BarIconButton>(kAddIcon, IDS_NEW_SPACE);
+      std::make_unique<BarIconButton>(this, kAddIcon, IDS_NEW_SPACE);
   new_space_button->SetCallback(base::BindRepeating(
       [](SpaceSwitcher* switcher, views::View* button,
          const ui::Event& event) {
@@ -659,6 +668,16 @@ void SpaceSwitcher::ShowContextMenuForViewImpl(
                                       SpaceMenu::Kind::kSpace));
   menu_->Run(gfx::Rect(point, gfx::Size()),
              views::MenuAnchorPosition::kTopLeft, source_type);
+}
+
+SkColor SpaceSwitcher::GetFrameColor() const {
+  const SkColor color = GetColorProvider()->GetColor(
+      GetWidget()->ShouldPaintAsActive() ? ui::kColorFrameActive
+                                         : ui::kColorFrameInactive);
+  // The bar is at the bottom of the window.
+  const std::optional<SpaceWash> wash =
+      SpaceTheme::From(browser_.get())->GetWash(color);
+  return wash ? wash->bottom : color;
 }
 
 void SpaceSwitcher::ShowNewItemMenu(views::View* button,

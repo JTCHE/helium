@@ -5,14 +5,11 @@
 #include "chrome/browser/ui/spaces/space_theme.h"
 
 #include <algorithm>
-#include <cmath>
 #include <utility>
-#include <vector>
 
-#include "base/strings/string_number_conversions.h"
-#include "base/strings/string_split.h"
-#include "base/strings/stringprintf.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/spaces/space_color_math.h"
+#include "chrome/browser/ui/spaces/space_color_mixer.h"
 #include "third_party/material_color_utilities/src/cpp/cam/hct.h"
 #include "ui/color/color_provider_key.h"
 #include "ui/gfx/color_utils.h"
@@ -21,35 +18,11 @@ DEFINE_USER_DATA(SpaceTheme);
 
 namespace {
 
-// The chroma of the seed color at the low end of the intensity. At the high
-// end, it is the most the screen shows for the hue, which differs from hue to
-// hue. The palette keeps the chroma, see
-// ui::ColorProviderKey::SchemeVariant::kFidelity.
-constexpr double kMinimumChroma = 16.0;
-// More than any hue reaches, so that a color made with it is as vivid as its
-// hue gets.
-constexpr double kUnreachableChroma = 200.0;
-// The tone of the seed color, which the palette does not keep. It only shows
-// the color in a picker, so it is the same for every hue, and the colors of the
-// picker differ only in hue and chroma.
-constexpr double kSeedTone = 65.0;
 // The tones of a mark on a light and on a dark background. A background nearer
 // to the middle moves the tone further away from it, in steps.
 constexpr double kMarkToneOnLight = 40.0;
 constexpr double kMarkToneOnDark = 80.0;
 constexpr double kMarkToneStep = 5.0;
-// The intensity of a color saved before colors had one, which matches how
-// those colors looked.
-constexpr float kSavedHueIntensity = 0.4f;
-
-SkColor GetColorWithTone(const SpaceColor& color, double tone) {
-  const double maximum_chroma =
-      material_color_utilities::Hct(color.hue, kUnreachableChroma, tone)
-          .get_chroma();
-  const double chroma =
-      kMinimumChroma + (maximum_chroma - kMinimumChroma) * color.intensity;
-  return material_color_utilities::Hct(color.hue, chroma, tone).ToInt();
-}
 
 }  // namespace
 
@@ -70,28 +43,41 @@ const SpaceTheme* SpaceTheme::From(const BrowserWindowInterface* browser) {
 
 // static
 SkColor SpaceTheme::GetSeedColor(const SpaceColor& color) {
-  return GetColorWithTone(color, kSeedTone);
+  return ToSkColor(GetSpaceColorLayers(color).color);
 }
 
 // static
-SkColor SpaceTheme::GetMarkColor(const SpaceColor& color, SkColor background) {
+SkColor SpaceTheme::GetMarkColor(const SpaceColor& color,
+                                 SkColor background,
+                                 bool is_shown) {
   const bool on_dark = color_utils::IsDark(background);
+  // More contrast costs hue, which tells the other spaces apart.
+  const float contrast = is_shown ? color_utils::kMinimumReadableContrastRatio
+                                  : color_utils::kMinimumVisibleContrastRatio;
   const double tone_step = on_dark ? kMarkToneStep : -kMarkToneStep;
   double tone = on_dark ? kMarkToneOnDark : kMarkToneOnLight;
-  SkColor mark_color = GetColorWithTone(color, tone);
+  const material_color_utilities::Hct seed(GetSeedColor(color));
+  // Each tone starts from the seed, as a tone may lower the chroma.
+  const auto color_with_tone = [&seed](double new_tone) {
+    return material_color_utilities::Hct(seed.get_hue(), seed.get_chroma(),
+                                         new_tone)
+        .ToInt();
+  };
+  SkColor mark_color = color_with_tone(tone);
   while (tone > 0.0 && tone < 100.0 &&
-         color_utils::GetContrastRatio(mark_color, background) <
-             color_utils::kMinimumVisibleContrastRatio) {
+         color_utils::GetContrastRatio(mark_color, background) < contrast) {
     tone += tone_step;
-    mark_color = GetColorWithTone(color, tone);
+    mark_color = color_with_tone(tone);
   }
   return mark_color;
 }
 
 void SpaceTheme::SetColor(std::optional<SpaceColor> color) {
+  if (color && color->theme == SpaceColorTheme::kNeutral) {
+    color = std::nullopt;
+  }
   if (color) {
-    color->hue = std::fmod(std::fmod(color->hue, 360.0f) + 360.0f, 360.0f);
-    color->intensity = std::clamp(color->intensity, 0.0f, 1.0f);
+    color->level = std::clamp(color->level, 0, SpaceColor::kMaximumLevel);
   }
   if (color == color_) {
     return;
@@ -114,22 +100,20 @@ base::CallbackListSubscription SpaceTheme::RegisterChangedCallback(
 }
 
 std::string SpaceTheme::ToSessionValue() const {
-  return color_ ? base::StringPrintf("%.1f %.3f", color_->hue,
-                                     color_->intensity)
-                : std::string();
+  return SpaceColorToSavedValue(color_);
 }
 
 void SpaceTheme::RestoreFromSessionValue(std::string_view value) {
-  const std::vector<std::string_view> parts = base::SplitStringPiece(
-      value, " ", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
-  double hue = 0;
-  double intensity = kSavedHueIntensity;
-  if (parts.empty() || parts.size() > 2 ||
-      !base::StringToDouble(parts[0], &hue) ||
-      (parts.size() == 2 && !base::StringToDouble(parts[1], &intensity))) {
-    return;
+  if (const std::optional<SpaceColor> color = SpaceColorFromSavedValue(value)) {
+    SetColor(color);
   }
-  SetColor(SpaceColor{static_cast<float>(hue), static_cast<float>(intensity)});
+}
+
+std::optional<SpaceWash> SpaceTheme::GetWash(SkColor frame_color) const {
+  if (!color_) {
+    return std::nullopt;
+  }
+  return GetSpaceWash(*color_, frame_color);
 }
 
 void SpaceTheme::ApplyTo(ui::ColorProviderKey& key) const {
@@ -140,6 +124,8 @@ void SpaceTheme::ApplyTo(ui::ColorProviderKey& key) const {
     key.user_color_source = ui::ColorProviderKey::UserColorSource::kGrayscale;
     return;
   }
+  // Free here: only a web app has one, and its window sets it after this.
+  key.app_controller = SpaceColorMixer::GetFor(*color_);
   key.user_color = GetSeedColor(*color_);
   key.user_color_source = ui::ColorProviderKey::UserColorSource::kAccent;
   key.scheme_variant = ui::ColorProviderKey::SchemeVariant::kFidelity;

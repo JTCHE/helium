@@ -14,6 +14,7 @@
 #include "base/scoped_observation.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/mojom/menu_source_type.mojom-forward.h"
 #include "ui/views/context_menu_controller.h"
@@ -71,6 +72,9 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // observers, so this waits for a task. An open menu, picker or drag keeps
   // the buttons as they are, and calls this when it ends.
   void ScheduleUpdateButtons();
+
+  // The color of the frame behind the bar, with the wash of the shown space.
+  SkColor GetFrameColor() const;
 
   // Opens the menu to make a new space or a new tab at `button`.
   void ShowNewItemMenu(views::View* button,

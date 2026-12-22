@@ -11,6 +11,8 @@
 
 #include "base/callback_list.h"
 #include "base/functional/callback_forward.h"
+#include "chrome/browser/ui/spaces/space_color.h"
+#include "chrome/browser/ui/spaces/space_wash.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
 
@@ -19,15 +21,6 @@ class BrowserWindowInterface;
 namespace ui {
 struct ColorProviderKey;
 }  // namespace ui
-
-// The color of a space: a hue, in degrees, and an intensity, from 0, nearly
-// gray, to 1, as vivid as the hue gets.
-struct SpaceColor {
-  float hue = 0;
-  float intensity = 0;
-
-  bool operator==(const SpaceColor&) const = default;
-};
 
 // The color of a space, which themes the window while it shows the space. A
 // space without one keeps the theme of its profile.
@@ -52,9 +45,12 @@ class SpaceTheme {
 
   // `color` for a mark painted on `background`, which must be opaque: darker
   // than a light background and lighter than a dark one, so that the mark
-  // always shows.
-  static SkColor GetMarkColor(const SpaceColor& color, SkColor background);
+  // always shows. `is_shown` is the space of the window, whose mark stands out.
+  static SkColor GetMarkColor(const SpaceColor& color,
+                              SkColor background,
+                              bool is_shown);
 
+  // Never neutral, which is no color.
   std::optional<SpaceColor> color() const { return color_; }
   void SetColor(std::optional<SpaceColor> color);
 
@@ -71,6 +67,10 @@ class SpaceTheme {
   // saves an empty value.
   std::string ToSessionValue() const;
   void RestoreFromSessionValue(std::string_view value);
+
+  // The wash of the color over `frame_color`, which must be opaque, or nullopt
+  // for a space without a color.
+  std::optional<SpaceWash> GetWash(SkColor frame_color) const;
 
   // Themes the window from the color, if the space has one.
   void ApplyTo(ui::ColorProviderKey& key) const;

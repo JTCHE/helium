@@ -216,12 +216,10 @@ void ApplySpace(BrowserWindowInterface* browser, const Space& space) {
     metadata->SetWindowUserTitle(space.name);
   }
   SpaceTheme* const theme = SpaceTheme::From(browser);
-  if (theme->ToSessionValue() != space.color) {
-    if (space.color.empty()) {
-      theme->SetColor(std::nullopt);
-    } else {
-      theme->RestoreFromSessionValue(space.color);
-    }
+  // Compares colors, as the store may still hold a value of an older version.
+  const std::optional<SpaceColor> color = SpaceColorFromSavedValue(space.color);
+  if (theme->color() != color) {
+    theme->SetColor(color);
     if (SessionService* const session_service =
             SessionServiceFactory::GetForProfileIfExisting(
                 browser->GetProfile())) {

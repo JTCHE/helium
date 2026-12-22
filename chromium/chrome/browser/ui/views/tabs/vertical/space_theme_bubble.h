@@ -9,7 +9,6 @@
 #include <optional>
 
 #include "base/functional/callback.h"
-#include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/ui/spaces/space_theme.h"
@@ -17,12 +16,11 @@
 #include "ui/views/widget/widget.h"
 
 class BrowserWindowInterface;
-class SpaceColorGrid;
 
-// Picks the color of a space from a grid of hues and intensities, or none on
-// its gray row, so that the space keeps the theme of its profile. The window
-// takes each change while the bubble is open. The caller owns both the bubble
-// and its widget, which it gets from Show(), and destroys the widget first.
+// Picks the color of a space with a SpaceThemeDial. The window takes each change
+// while the bubble is open. The bubble itself does not show: the card and the
+// panel of the dial float over the window. The caller owns both the bubble and
+// its widget, which it gets from Show(), and destroys the widget first.
 class SpaceThemeBubble : public views::BubbleDialogDelegate {
  public:
   SpaceThemeBubble(views::View* anchor_view, BrowserWindowInterface* space);
@@ -35,8 +33,13 @@ class SpaceThemeBubble : public views::BubbleDialogDelegate {
 
  private:
   // views::WidgetDelegate:
-  void OnWidgetInitialized() override;
   void WindowClosing() override;
+
+  // views::BubbleDialogDelegate:
+  void OnBeforeBubbleWidgetInit(views::Widget::InitParams* params,
+                                views::Widget* widget) const override;
+  gfx::Rect GetAnchorRect() const override;
+  gfx::Rect GetBubbleBounds() override;
 
   // Escape puts back the color the space had when the bubble opened; any
   // other way of closing keeps the new color.
@@ -60,9 +63,6 @@ class SpaceThemeBubble : public views::BubbleDialogDelegate {
 
   base::OnceClosure close_callback_;
   base::OneShotTimer apply_timer_;
-
-  // Null once the widget closes.
-  raw_ptr<SpaceColorGrid> grid_ = nullptr;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TABS_VERTICAL_SPACE_THEME_BUBBLE_H_
