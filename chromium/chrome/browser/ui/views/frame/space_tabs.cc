@@ -5,8 +5,10 @@
 #include "chrome/browser/ui/views/frame/space_tabs.h"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,10 +17,12 @@
 #include "base/logging.h"
 #include "base/callback_list.h"
 #include "base/functional/bind.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/tab_list/tab_removed_reason.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tab_ui_helper.h"
 #include "chrome/common/webui_url_constants.h"
@@ -36,6 +40,7 @@
 #include "content/public/browser/invalidate_type.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/restore_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
@@ -62,11 +67,69 @@ bool IsStandIn(content::WebContents* contents) {
   return contents && StandIn::FromWebContents(contents);
 }
 
+// Ties the copies of one tab in the windows of a space: the live page and its
+// stand-ins carry the same id. Windows find the twin of a tab by this id, so
+// one tab list that drifts does not make a close or a move hit another tab.
+class PageId : public content::WebContentsUserData<PageId> {
+ public:
+  ~PageId() override = default;
+
+  int id() const { return id_; }
+
+ private:
+  friend class content::WebContentsUserData<PageId>;
+  PageId(content::WebContents* contents, int id)
+      : content::WebContentsUserData<PageId>(*contents), id_(id) {}
+
+  const int id_;
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+
+WEB_CONTENTS_USER_DATA_KEY_IMPL(PageId);
+
+// The id of the page, or 0 when it has none yet.
+int GetPageId(content::WebContents* contents) {
+  PageId* const page_id = contents ? PageId::FromWebContents(contents) : nullptr;
+  return page_id ? page_id->id() : 0;
+}
+
+void SetPageId(content::WebContents* contents, int id) {
+  if (!GetPageId(contents)) {
+    PageId::CreateForWebContents(contents, id);
+  }
+}
+
+int EnsurePageId(content::WebContents* contents) {
+  static int next_id = 0;
+  if (!GetPageId(contents)) {
+    ++next_id;
+    PageId::CreateForWebContents(contents, next_id);
+  }
+  return GetPageId(contents);
+}
+
+// The index of the tab of `tab_strip` that is a copy of `contents`, among the
+// tabs that are not pinned, or TabStripModel::kNoTab.
+int FindTwinTab(TabStripModel* tab_strip, content::WebContents* contents) {
+  const int id = GetPageId(contents);
+  if (!id) {
+    return TabStripModel::kNoTab;
+  }
+  for (int index = tab_strip->IndexOfFirstNonPinnedTab();
+       index < tab_strip->count(); ++index) {
+    if (GetPageId(tab_strip->GetWebContentsAt(index)) == id) {
+      return index;
+    }
+  }
+  return TabStripModel::kNoTab;
+}
+
 std::unique_ptr<content::WebContents> MakeStandIn(
     content::WebContents* source,
     Profile* profile) {
   std::unique_ptr<content::WebContents> contents =
       content::WebContents::Create(content::WebContents::CreateParams(profile));
+  SetPageId(contents.get(), EnsurePageId(source));
   if (source->GetController().GetLastCommittedEntry() &&
       !source->GetController().GetLastCommittedEntry()->IsInitialEntry()) {
     // No reload: the stand-in keeps the history and the title, and never
@@ -113,6 +176,22 @@ int StripIndex(TabStripModel* tab_strip, int shared_index) {
   return tab_strip->IndexOfFirstNonPinnedTab() + shared_index;
 }
 
+// The place among the tabs of `tab_strip` that are not pinned of one that shows
+// `url` and is not in `except`, or -1.
+int FindSharedPage(TabStripModel* tab_strip,
+                   const GURL& url,
+                   const std::set<int>& except) {
+  for (int index = tab_strip->IndexOfFirstNonPinnedTab();
+       index < tab_strip->count(); ++index) {
+    const int shared = SharedIndex(tab_strip, index);
+    if (!except.contains(shared) &&
+        tab_strip->GetWebContentsAt(index)->GetVisibleURL() == url) {
+      return shared;
+    }
+  }
+  return -1;
+}
+
 class SpaceTabs : public TabStripModelObserver {
  public:
   static SpaceTabs& Get() {
@@ -120,44 +199,64 @@ class SpaceTabs : public TabStripModelObserver {
     return *space_tabs;
   }
 
-  bool Share(BrowserWindowInterface* browser, bool drop_own_tab) {
+  bool Share(BrowserWindowInterface* browser,
+             bool drop_own_tab,
+             bool match_own_tabs) {
     if (IsWatched(browser)) {
       return false;
     }
     bool dropped = false;
     const std::vector<BrowserWindowInterface*> twins = Twins(browser);
     TabStripModel* const tab_strip = browser->GetTabStripModel();
-    if (!twins.empty() && tab_strip->count() == 1) {
+    if (!twins.empty() && !tab_strip->empty()) {
       base::AutoReset<bool> mirroring(&mirroring_, true);
       TabStripModel* const source = twins.front()->GetTabStripModel();
-      const int own_count = tab_strip->count();
-      const int first = source->IndexOfFirstNonPinnedTab();
-      for (int index = first; index < source->count(); ++index) {
+      const int source_first = source->IndexOfFirstNonPinnedTab();
+      const int source_count = source->count() - source_first;
+      std::vector<content::WebContents*> own_tabs;
+      for (int index = tab_strip->IndexOfFirstNonPinnedTab();
+           index < tab_strip->count(); ++index) {
+        own_tabs.push_back(tab_strip->GetWebContentsAt(index));
+      }
+      for (int shared = 0; shared < source_count; ++shared) {
         tab_strip->InsertWebContentsAt(
-            StripIndex(tab_strip, index - first),
-            MakeStandIn(source->GetWebContentsAt(index), browser->GetProfile()),
+            StripIndex(tab_strip, shared),
+            MakeStandIn(source->GetWebContentsAt(source_first + shared),
+                        browser->GetProfile()),
             AddTabTypes::ADD_NONE);
       }
-      const int own_index = tab_strip->count() - own_count;
-      if (drop_own_tab && source->count() > first) {
-        tab_strip->ActivateTabAt(StripIndex(
-            tab_strip, source->active_index() >= first
-                           ? source->active_index() - first
-                           : 0));
-        tab_strip->CloseWebContentsAt(own_index, TabCloseTypes::CLOSE_NONE);
-        dropped = true;
-        // The window the user is in shows the live page; the other keeps a still of it. A click
-        // on the tab it already shows would not select it again.
-        PostTakePage(browser);
-      } else {
-        // The new tab of a new window joins the space in every window.
-        content::WebContents* const own = tab_strip->GetWebContentsAt(own_index);
-        for (BrowserWindowInterface* twin : twins) {
-          TabStripModel* const other = twin->GetTabStripModel();
-          other->InsertWebContentsAt(
-              other->count(), MakeStandIn(own, twin->GetProfile()),
-              AddTabTypes::ADD_NONE);
+      // The tabs of the space that a tab of `browser` stands for already.
+      std::set<int> matched;
+      for (content::WebContents* const own : own_tabs) {
+        int shared = -1;
+        if (drop_own_tab && source_count > 0) {
+          shared = std::max(0, SharedIndex(source, source->active_index()));
+        } else if (match_own_tabs) {
+          shared = FindSharedPage(source, own->GetVisibleURL(), matched);
         }
+        if (shared < 0) {
+          // A tab the space lacks joins it in every window.
+          for (BrowserWindowInterface* twin : twins) {
+            TabStripModel* const other = twin->GetTabStripModel();
+            other->InsertWebContentsAt(other->count(),
+                                       MakeStandIn(own, twin->GetProfile()),
+                                       AddTabTypes::ADD_NONE);
+          }
+          continue;
+        }
+        matched.insert(shared);
+        if (own == tab_strip->GetActiveWebContents()) {
+          tab_strip->ActivateTabAt(StripIndex(tab_strip, shared));
+        }
+        tab_strip->CloseWebContentsAt(tab_strip->GetIndexOfWebContents(own),
+                                      TabCloseTypes::CLOSE_NONE);
+        dropped = true;
+      }
+      if (dropped) {
+        // The window the user is in shows the live page; the other keeps a
+        // still of it. A click on the tab it already shows would not select it
+        // again.
+        PostTakePage(browser);
       }
     }
     Watch(browser);
@@ -194,15 +293,27 @@ class SpaceTabs : public TabStripModelObserver {
       TabStripModel* tab_strip,
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override {
-    // A window that closes takes only its own copy of the space: the other
-    // windows keep their tabs.
-    if (mirroring_ || tab_strip->closing_all()) {
-      return;
+    // The pin state of each removed tab when it left, as the tab strip only
+    // reports the removal once the pinned tabs end elsewhere.
+    std::vector<bool> removed_pinned;
+    if (change.type() == TabStripModelChange::kRemoved) {
+      for (const auto& removed : change.GetRemove()->contents) {
+        const auto found = removing_pinned_.find(removed.tab.get());
+        removed_pinned.push_back(found != removing_pinned_.end());
+        if (found != removing_pinned_.end()) {
+          removing_pinned_.erase(found);
+        }
+      }
     }
-    BrowserWindowInterface* const browser = FindBrowser(tab_strip);
-    if (browser && browser->IsDeleteScheduled()) {
-      return;
+    // Memory Saver discards a tab by giving it a new page: the page stays the
+    // same one to the other windows.
+    if (change.type() == TabStripModelChange::kReplaced) {
+      const TabStripModelChange::Replace* const replace = change.GetReplace();
+      if (const int page_id = GetPageId(replace->old_contents)) {
+        SetPageId(replace->new_contents, page_id);
+      }
     }
+    BrowserWindowInterface* const browser = MirroredBrowser(tab_strip);
     if (!browser) {
       return;
     }
@@ -226,23 +337,40 @@ class SpaceTabs : public TabStripModelObserver {
           }
         }
         break;
-      case TabStripModelChange::kRemoved:
-        for (const auto& removed : change.GetRemove()->contents) {
-          const int shared = SharedIndex(tab_strip, removed.index);
-          if (shared < 0) {
+      case TabStripModelChange::kRemoved: {
+        const std::vector<TabStripModelChange::RemovedTab>& removed_tabs =
+            change.GetRemove()->contents;
+        // The first tab that was not pinned, before the removal.
+        const int old_first =
+            tab_strip->IndexOfFirstNonPinnedTab() +
+            static_cast<int>(std::ranges::count(removed_pinned, true));
+        for (size_t i = 0; i < removed_tabs.size(); ++i) {
+          // Pinned tabs stay out of the space.
+          if (removed_pinned[i]) {
+            continue;
+          }
+          const TabStripModelChange::RemovedTab& removed = removed_tabs[i];
+          if (TabRemoveReasonUtils::WillDeleteWebContents(
+                  removed.remove_reason) &&
+              CloseLivePageHere(browser, removed.contents,
+                                removed.index - old_first,
+                                selection.old_contents == removed.contents)) {
             continue;
           }
           for (BrowserWindowInterface* twin : twins) {
             TabStripModel* const other = twin->GetTabStripModel();
-            const int index = StripIndex(other, shared);
-            if (index < other->count()) {
+            const int index = FindTwinTab(other, removed.contents);
+            if (index != TabStripModel::kNoTab) {
               other->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
             }
           }
         }
         break;
+      }
       case TabStripModelChange::kMoved: {
         const TabStripModelChange::Move* const move = change.GetMove();
+        // A tab that is pinned or unpinned moves across the pinned boundary:
+        // OnTabPinnedStateChanged() mirrors it.
         const int from = SharedIndex(tab_strip, move->from_index);
         const int to = SharedIndex(tab_strip, move->to_index);
         if (from < 0 || to < 0) {
@@ -250,10 +378,11 @@ class SpaceTabs : public TabStripModelObserver {
         }
         for (BrowserWindowInterface* twin : twins) {
           TabStripModel* const other = twin->GetTabStripModel();
-          if (StripIndex(other, std::max(from, to)) < other->count()) {
-            other->MoveWebContentsAt(StripIndex(other, from),
-                                     StripIndex(other, to),
-                                     /*select_after_move=*/false);
+          const int other_from = FindTwinTab(other, move->contents);
+          if (other_from != TabStripModel::kNoTab) {
+            other->MoveWebContentsAt(
+                other_from, std::min(StripIndex(other, to), other->count() - 1),
+                /*select_after_move=*/false);
           }
         }
         break;
@@ -275,6 +404,113 @@ class SpaceTabs : public TabStripModelObserver {
     }
   }
 
+  void OnTabWillBeRemoved(tabs::TabInterface* tab, int index) override {
+    if (tab->IsPinned()) {
+      removing_pinned_.insert(tab);
+    }
+  }
+
+  void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override {
+    if (mirroring_) {
+      return;
+    }
+    // The tab strip is still in the pin, and other observers may change the
+    // other windows from it: the twins follow once it is done.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](tabs::TabHandle handle) {
+                         if (tabs::TabInterface* const tab = handle.Get()) {
+                           Get().MirrorPinState(tab);
+                         }
+                       },
+                       tab->GetHandle()));
+  }
+
+  void OnTabStripModelDestroyed(TabStripModel* tab_strip) override {
+    subscriptions_.erase(tab_strip);
+  }
+
+  // A pinned tab leaves the space, and an unpinned one joins it.
+  void MirrorPinState(tabs::TabInterface* tab) {
+    // A tab in a drag between windows is in no window.
+    BrowserWindowInterface* const owner = tab->GetBrowserWindowInterface();
+    if (!owner) {
+      return;
+    }
+    TabStripModel* const tab_strip = owner->GetTabStripModel();
+    BrowserWindowInterface* const browser = MirroredBrowser(tab_strip);
+    if (!browser) {
+      return;
+    }
+    base::AutoReset<bool> mirroring(&mirroring_, true);
+    for (BrowserWindowInterface* twin : Twins(browser)) {
+      TabStripModel* const other = twin->GetTabStripModel();
+      const int other_index = FindTwinTab(other, tab->GetContents());
+      if (!tab->IsPinned()) {
+        if (other_index == TabStripModel::kNoTab) {
+          other->InsertWebContentsAt(
+              std::min(StripIndex(other, SharedIndex(
+                                             tab_strip,
+                                             tab_strip->GetIndexOfTab(tab))),
+                       other->count()),
+              MakeStandIn(tab->GetContents(), twin->GetProfile()),
+              AddTabTypes::ADD_NONE);
+        }
+        continue;
+      }
+      if (other_index == TabStripModel::kNoTab) {
+        continue;
+      }
+      content::WebContents* const copy = other->GetWebContentsAt(other_index);
+      if (IsStandIn(tab->GetContents()) && !IsStandIn(copy)) {
+        // The pin keeps the live page.
+        tab_strip->DiscardWebContents(
+            tab->GetContents(),
+            other->DiscardWebContents(copy,
+                                      MakeStandIn(copy, twin->GetProfile())));
+      }
+      other->CloseWebContentsAt(other_index, TabCloseTypes::CLOSE_NONE);
+    }
+  }
+
+  // Moves the live page of the tab `browser` shows into it.
+  void TakePage(BrowserWindowInterface* browser) {
+    TabStripModel* const tab_strip = browser->GetTabStripModel();
+    content::WebContents* const stand_in = tab_strip->GetActiveWebContents();
+    if (!IsStandIn(stand_in)) {
+      return;
+    }
+    base::AutoReset<bool> mirroring(&mirroring_, true);
+    for (BrowserWindowInterface* twin : Twins(browser)) {
+      TabStripModel* const other = twin->GetTabStripModel();
+      const int other_index = FindTwinTab(other, stand_in);
+      if (other_index == TabStripModel::kNoTab) {
+        continue;
+      }
+      content::WebContents* const live = other->GetWebContentsAt(other_index);
+      if (IsStandIn(live)) {
+        continue;
+      }
+      std::unique_ptr<content::WebContents> page = other->DiscardWebContents(
+          live, MakeStandIn(live, twin->GetProfile()));
+      std::unique_ptr<content::WebContents> old_stand_in =
+          tab_strip->DiscardWebContents(stand_in, std::move(page));
+      // Memory Saver loads a page again only in the tab it discarded.
+      if (live->WasDiscarded() &&
+          !live->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+        live->GetController().SetNeedsReload();
+        live->GetController().LoadIfNecessary();
+      }
+      LogTabs("took", browser);
+      LogTabs("gave", twin);
+      return;
+    }
+    // No window holds the page, as after a restore: the stand-in loads.
+    stand_in->RemoveUserData(StandIn::UserDataKey());
+    stand_in->GetController().SetNeedsReload();
+    stand_in->GetController().LoadIfNecessary();
+  }
+
   // Gives the stand-ins of `contents` in the other windows its history and
   // title again.
   void RefreshStandIns(content::WebContents* contents) {
@@ -288,15 +524,14 @@ class SpaceTabs : public TabStripModelObserver {
       if (index == TabStripModel::kNoTab) {
         continue;
       }
-      const int shared = SharedIndex(tab_strip, index);
-      if (shared < 0) {
+      if (SharedIndex(tab_strip, index) < 0) {
         return;
       }
       base::AutoReset<bool> mirroring(&mirroring_, true);
       for (BrowserWindowInterface* twin : Twins(browser)) {
         TabStripModel* const other = twin->GetTabStripModel();
-        const int other_index = StripIndex(other, shared);
-        if (other_index >= other->count()) {
+        const int other_index = FindTwinTab(other, contents);
+        if (other_index == TabStripModel::kNoTab) {
           continue;
         }
         content::WebContents* const stand_in =
@@ -325,16 +560,17 @@ class SpaceTabs : public TabStripModelObserver {
   SpaceTabs() = default;
 
   bool IsWatched(BrowserWindowInterface* browser) {
-    return subscriptions_.contains(browser->GetSessionID());
+    return subscriptions_.contains(browser->GetTabStripModel());
   }
 
   void Watch(BrowserWindowInterface* browser) {
     browser->GetTabStripModel()->AddObserver(this);
     // Back in a window, the tab it shows takes its page.
-    subscriptions_[browser->GetSessionID()] = browser->RegisterDidBecomeActive(
-        base::BindRepeating([](BrowserWindowInterface* active) {
-          Get().PostTakePage(active);
-        }));
+    subscriptions_[browser->GetTabStripModel()] =
+        browser->RegisterDidBecomeActive(
+            base::BindRepeating([](BrowserWindowInterface* active) {
+              Get().PostTakePage(active);
+            }));
   }
 
   static BrowserWindowInterface* FindBrowser(TabStripModel* tab_strip) {
@@ -378,50 +614,101 @@ class SpaceTabs : public TabStripModelObserver {
                        browser->GetWeakPtr()));
   }
 
-  // Moves the live page of the tab `browser` shows into it.
-  void TakePage(BrowserWindowInterface* browser) {
-    TabStripModel* const tab_strip = browser->GetTabStripModel();
-    content::WebContents* const stand_in = tab_strip->GetActiveWebContents();
-    if (!IsStandIn(stand_in)) {
-      return;
+  // The browser whose change in `tab_strip` the twins mirror, or nullptr.
+  // A window that closes takes only its own copy of the space: the other
+  // windows keep their tabs.
+  BrowserWindowInterface* MirroredBrowser(TabStripModel* tab_strip) {
+    if (mirroring_ || tab_strip->closing_all()) {
+      return nullptr;
     }
-    const int shared = SharedIndex(tab_strip, tab_strip->active_index());
-    if (shared < 0) {
-      return;
+    BrowserWindowInterface* const browser = FindBrowser(tab_strip);
+    if (!browser || browser->IsDeleteScheduled()) {
+      return nullptr;
     }
-    base::AutoReset<bool> mirroring(&mirroring_, true);
+    return browser;
+  }
+
+  // `removed` is a stand-in that closed in `browser`. When the live page in
+  // another window can ask to stay (beforeunload), it moves to `browser` and
+  // closes there: its prompt shows to the user who closed the tab, and its
+  // removal mirrors like any other. Returns whether it did so.
+  bool CloseLivePageHere(BrowserWindowInterface* browser,
+                         content::WebContents* removed,
+                         int shared,
+                         bool active) {
+    if (!IsStandIn(removed) || browser->GetTabStripModel()->empty()) {
+      return false;
+    }
     for (BrowserWindowInterface* twin : Twins(browser)) {
       TabStripModel* const other = twin->GetTabStripModel();
-      const int other_index = StripIndex(other, shared);
-      if (other_index >= other->count()) {
+      const int other_index = FindTwinTab(other, removed);
+      if (other_index == TabStripModel::kNoTab) {
         continue;
       }
       content::WebContents* const live = other->GetWebContentsAt(other_index);
       if (IsStandIn(live)) {
         continue;
       }
+      if (!live->NeedToFireBeforeUnloadOrUnloadEvents()) {
+        return false;
+      }
       std::unique_ptr<content::WebContents> page = other->DiscardWebContents(
           live, MakeStandIn(live, twin->GetProfile()));
-      std::unique_ptr<content::WebContents> old_stand_in =
-          tab_strip->DiscardWebContents(stand_in, std::move(page));
-      LogTabs("took", browser);
-      LogTabs("gave", twin);
-      return;
+      // The tab strip of `browser` is still notifying its observers.
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(
+              [](base::WeakPtr<BrowserWindowInterface> browser,
+                 std::unique_ptr<content::WebContents> page, int shared,
+                 bool active) {
+                // ponytail: a window gone before this task drops the page;
+                // its stand-ins in other windows load when picked.
+                if (browser && !browser->IsDeleteScheduled()) {
+                  Get().ClosePage(browser.get(), std::move(page), shared,
+                                  active);
+                }
+              },
+              browser->GetWeakPtr(), std::move(page), shared, active));
+      return true;
     }
-    // No window holds the page, as after a restore: the stand-in loads.
-    stand_in->RemoveUserData(StandIn::UserDataKey());
-    stand_in->GetController().SetNeedsReload();
-    stand_in->GetController().LoadIfNecessary();
+    return false;
+  }
+
+  // Puts `page` back at `shared` in `browser`, where its twins already hold
+  // stand-ins of it, and closes it.
+  void ClosePage(BrowserWindowInterface* browser,
+                 std::unique_ptr<content::WebContents> page,
+                 int shared,
+                 bool active) {
+    TabStripModel* const tab_strip = browser->GetTabStripModel();
+    content::WebContents* const contents = page.get();
+    {
+      base::AutoReset<bool> mirroring(&mirroring_, true);
+      tab_strip->InsertWebContentsAt(
+          std::min(StripIndex(tab_strip, shared), tab_strip->count()),
+          std::move(page),
+          active ? AddTabTypes::ADD_ACTIVE : AddTabTypes::ADD_NONE);
+    }
+    tab_strip->CloseWebContentsAt(tab_strip->GetIndexOfWebContents(contents),
+                                  TabCloseTypes::CLOSE_USER_GESTURE);
   }
 
   bool mirroring_ = false;
-  std::map<SessionID, base::CallbackListSubscription> subscriptions_;
+  // Pinned tabs that are being removed, until the removal is reported.
+  std::set<raw_ptr<const tabs::TabInterface>, std::less<>> removing_pinned_;
+  std::map<const TabStripModel*, base::CallbackListSubscription> subscriptions_;
 };
 
 }  // namespace
 
-bool ShareSpaceTabs(BrowserWindowInterface* browser, bool drop_own_tab) {
-  return SpaceTabs::Get().Share(browser, drop_own_tab);
+bool ShareSpaceTabs(BrowserWindowInterface* browser,
+                    bool drop_own_tab,
+                    bool match_own_tabs) {
+  return SpaceTabs::Get().Share(browser, drop_own_tab, match_own_tabs);
+}
+
+void TakeSpacePage(BrowserWindowInterface* browser) {
+  SpaceTabs::Get().TakePage(browser);
 }
 
 }  // namespace spaces

@@ -23,9 +23,11 @@
 #include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_commands.h"
+#include "chrome/browser/ui/browser_init_state.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -80,9 +82,22 @@ std::set<SessionID>& StandInBrowsers() {
   return *browsers;
 }
 
+// Browsers that brought a deleted space back, as Ctrl+Shift+T does. The next
+// sync gives their name, color and icon to the store, once the restore gave
+// them their look.
+std::vector<base::WeakPtr<BrowserWindowInterface>>& RestoredSpaces() {
+  static base::NoDestructor<std::vector<base::WeakPtr<BrowserWindowInterface>>>
+      browsers;
+  return *browsers;
+}
+
+bool HasTwinInOtherWindow(BrowserWindowInterface* browser);
+
+// A stand-in still holds only its new tab, or copies of the tabs that another
+// window shows for its space.
 bool IsStandIn(BrowserWindowInterface* browser) {
   return StandInBrowsers().contains(browser->GetSessionID()) &&
-         IsUntouched(browser);
+         (IsUntouched(browser) || HasTwinInOtherWindow(browser));
 }
 
 std::string GetProfileName(BrowserWindowInterface* browser) {
@@ -142,6 +157,16 @@ std::vector<BrowserWidget*> GetSpaceWindows() {
         return true;
       });
   return widgets;
+}
+
+// Whether a window other than that of `browser` shows the space of `browser`.
+bool HasTwinInOtherWindow(BrowserWindowInterface* browser) {
+  BrowserWidget* const widget = GetWidget(browser);
+  const std::string space_id = GetSpaceId(browser);
+  return std::ranges::any_of(GetSpaceWindows(), [&](BrowserWidget* other) {
+    return other != widget &&
+           std::ranges::contains(GetUserSpaces(other), space_id, &GetSpaceId);
+  });
 }
 
 // The browser of `space_id` in `widget` with the profile of the space, or
@@ -253,6 +278,11 @@ void OpenSpaceBrowser(base::WeakPtr<BrowserWindowInterface> window,
     return;
   }
   const Space space = *found;
+  // The profile of the space changed again while this one loaded.
+  if (profile->GetBaseName().AsUTF8Unsafe() != space.profile) {
+    PostSyncWindows();
+    return;
+  }
   VLOG(1) << "spaces: opens space " << space.id << " in window " << widget;
   if (FindSpaceBrowser(widget, space)) {
     return;
@@ -339,7 +369,7 @@ void SyncWindow(BrowserWidget* widget) {
       *twin = browser;
       continue;
     }
-    if (IsUntouched(browser)) {
+    if (IsStandIn(browser) || IsUntouched(browser)) {
       to_close.push_back(browser);
       continue;
     }
@@ -403,6 +433,12 @@ void SyncWindow(BrowserWidget* widget) {
 
 void SyncWindows() {
   g_sync_posted = false;
+  for (const base::WeakPtr<BrowserWindowInterface>& browser :
+       std::exchange(RestoredSpaces(), {})) {
+    if (browser) {
+      SaveSpace(browser.get());
+    }
+  }
   for (BrowserWidget* widget : GetSpaceWindows()) {
     SyncWindow(widget);
   }
@@ -454,6 +490,12 @@ BrowserWindowInterface* FindWindowToJoin(BrowserWindowInterface* browser,
   }
   const std::vector<BrowserWidget*> widgets = GetSpaceWindows();
   const Space* const space = GetSpaceStore().Find(space_id);
+  // A profile without a space gets one. When it comes back with a session
+  // restore, as at startup, that space joins the window that is open.
+  const bool restores_new_space =
+      !space && SessionRestore::IsRestoring(browser->GetProfile()) &&
+      !std::ranges::contains(GetSpaceStore().spaces(), GetProfileName(browser),
+                             &Space::profile);
   for (BrowserWidget* widget : widgets) {
     const std::vector<BrowserWindowInterface*> others = GetUserSpaces(widget);
     if (others.empty()) {
@@ -467,7 +509,7 @@ BrowserWindowInterface* FindWindowToJoin(BrowserWindowInterface* browser,
                                      })
               : FindMissingSpace(widget, GetProfileName(browser), nullptr) !=
                     nullptr;
-    if (lacks_space) {
+    if (lacks_space || restores_new_space) {
       return others.front();
     }
   }
@@ -485,6 +527,24 @@ void OnSpaceBrowserAdded(BrowserWindowInterface* browser,
   ObserveStore();
   SpaceStore& store = GetSpaceStore();
   std::string id = space_id;
+  // A session can name a space that the list lost. Its tabs then take a space
+  // that still waits for its browser, if there is one, and add none.
+  const bool takes_missing_space =
+      BrowserInitState::From(browser)->create_params().creation_source ==
+          BrowserWindowCreateParams::CreationSource::kSessionRestore &&
+      FindMissingSpace(widget, GetProfileName(browser), browser);
+  if (!id.empty() && !store.Find(id) && !takes_missing_space) {
+    // A deleted space comes back with its id and in its place, as Ctrl+Shift+T
+    // brings it.
+    Space space;
+    space.id = id;
+    space.profile = GetProfileName(browser);
+    const int place =
+        BrowserInitState::From(browser)->create_params().space_order;
+    store.Add(std::move(space), place >= 0 ? static_cast<size_t>(place)
+                                           : store.spaces().size());
+    RestoredSpaces().push_back(browser->GetWeakPtr());
+  }
   if (!store.Find(id)) {
     const Space* const missing =
         FindMissingSpace(widget, GetProfileName(browser), browser);
@@ -510,8 +570,15 @@ void OnSpaceBrowserAdded(BrowserWindowInterface* browser,
                        // instead.
                        const bool stand_in = IsStandIn(browser.get());
                        const bool blank = IsUntouched(browser.get());
-                       if (ShareSpaceTabs(browser.get(), stand_in || blank) &&
-                           !stand_in) {
+                       // A browser made for a space it names holds the tabs
+                       // the space had, as after a restore.
+                       const bool names_space =
+                           !BrowserInitState::From(browser.get())
+                                ->create_params()
+                                .space_id.empty();
+                       if (ShareSpaceTabs(browser.get(), stand_in || blank,
+                                          names_space) &&
+                           blank && !stand_in) {
                          if (BrowserView* const view =
                                  BrowserView::GetBrowserViewForBrowser(
                                      browser.get())) {
@@ -546,14 +613,27 @@ void SaveSpace(BrowserWindowInterface* space) {
 
 void DeleteSpace(BrowserWindowInterface* space) {
   SpaceStore& store = GetSpaceStore();
-  if (store.spaces().size() > 1) {
-    store.Remove(GetSpaceId(space));
+  const std::string id = GetSpaceId(space);
+  const std::optional<size_t> place = store.IndexOf(id);
+  if (store.spaces().size() < 2 || !place) {
+    return;
   }
+  // The browsers of the space keep its place for Ctrl+Shift+T.
+  for (BrowserWindowInterface* browser : GetAllBrowserWindowInterfaces()) {
+    if (GetSpaceId(browser) == id) {
+      SpaceGroup::From(browser)->set_order(static_cast<int>(*place));
+    }
+  }
+  store.Remove(id);
 }
 
 void ShowNewSpace(BrowserWindowInterface* browser,
                   const std::string& space_id) {
   SpaceToShow() = WindowSpace(GetWidget(browser), space_id);
+  PostSyncWindows();
+}
+
+void SyncWindowsSoon() {
   PostSyncWindows();
 }
 

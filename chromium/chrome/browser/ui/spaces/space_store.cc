@@ -10,6 +10,10 @@
 #include "base/no_destructor.h"
 #include "base/uuid.h"
 #include "base/values.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/spaces/space_group.h"
 #include "components/prefs/pref_service.h"
 
@@ -20,6 +24,27 @@ constexpr char kIdKey[] = "id";
 std::string ReadString(const base::DictValue& entry, const char* key) {
   const std::string* const value = entry.FindString(key);
   return value ? *value : std::string();
+}
+
+// The profiles the user has, or null in a process without a profile manager.
+ProfileAttributesStorage* GetProfileStorage() {
+  ProfileManager* const profile_manager =
+      g_browser_process ? g_browser_process->profile_manager() : nullptr;
+  return profile_manager ? &profile_manager->GetProfileAttributesStorage()
+                         : nullptr;
+}
+
+// Whether the profile with folder `base_name` still exists. Without a profile
+// manager, every profile counts as existing.
+bool ProfileExists(const std::string& base_name) {
+  ProfileAttributesStorage* const storage = GetProfileStorage();
+  if (!storage) {
+    return true;
+  }
+  const base::FilePath path =
+      g_browser_process->profile_manager()->user_data_dir().Append(
+          base::FilePath::FromUTF8Unsafe(base_name));
+  return storage->GetProfileAttributesWithPath(path) != nullptr;
 }
 
 }  // namespace
@@ -38,6 +63,11 @@ SpaceStore& SpaceStore::Get(PrefService* local_state) {
 
 SpaceStore::SpaceStore(PrefService* local_state) : local_state_(local_state) {
   Load();
+  // The store lives as long as the process, past the storage, so it never
+  // stops observing.
+  if (ProfileAttributesStorage* const storage = GetProfileStorage()) {
+    storage->AddObserver(this);
+  }
 }
 
 SpaceStore::~SpaceStore() = default;
@@ -134,6 +164,37 @@ void SpaceStore::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
+void SpaceStore::OnProfileWillBeRemoved(const base::FilePath& profile_path) {
+  const std::string base_name = profile_path.BaseName().AsUTF8Unsafe();
+  const size_t count = std::ranges::count(spaces_, base_name, &Space::profile);
+  if (count == 0) {
+    return;
+  }
+  if (count == spaces_.size()) {
+    // The last space stays: it moves to a profile that is left, if any.
+    std::string other_profile;
+    for (const ProfileAttributesEntry* const entry :
+         GetProfileStorage()->GetAllProfilesAttributes()) {
+      if (entry->GetPath() != profile_path) {
+        other_profile = entry->GetPath().BaseName().AsUTF8Unsafe();
+        break;
+      }
+    }
+    if (!other_profile.empty()) {
+      Space kept = std::move(spaces_.back());
+      kept.profile = std::move(other_profile);
+      spaces_.clear();
+      spaces_.push_back(std::move(kept));
+      Changed();
+      return;
+    }
+  }
+  std::erase_if(spaces_, [&base_name](const Space& space) {
+    return space.profile == base_name;
+  });
+  Changed();
+}
+
 // static
 std::string SpaceStore::NewId() {
   return base::Uuid::GenerateRandomV4().AsLowercaseString();
@@ -141,6 +202,7 @@ std::string SpaceStore::NewId() {
 
 void SpaceStore::Load() {
   bool gave_ids = false;
+  bool dropped = false;
   for (const base::Value& entry :
        local_state_->GetList(SpaceGroup::kSpacesPref)) {
     if (!entry.is_dict()) {
@@ -153,7 +215,9 @@ void SpaceStore::Load() {
     space.color = ReadString(dict, SpaceGroup::kColorKey);
     space.icon = ReadString(dict, SpaceGroup::kIconKey);
     space.profile = ReadString(dict, SpaceGroup::kProfileKey);
-    if (space.profile.empty()) {
+    // A space whose profile was deleted goes with it.
+    if (space.profile.empty() || !ProfileExists(space.profile)) {
+      dropped = true;
       continue;
     }
     // A list saved before spaces had ids gets them once.
@@ -163,7 +227,7 @@ void SpaceStore::Load() {
     }
     spaces_.push_back(std::move(space));
   }
-  if (gave_ids) {
+  if (gave_ids || dropped) {
     Changed();
   }
 }

@@ -4,9 +4,17 @@
 
 #include "chrome/browser/ui/views/frame/browser_view_host.h"
 
+#include <algorithm>
 #include <utility>
+#include <vector>
 
 #include "base/check.h"
+#include "base/functional/bind.h"
+#include "base/task/sequenced_task_runner.h"
+#include "chrome/browser/lifetime/browser_shutdown.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/unload_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/browser_widget.h"
 
@@ -194,15 +202,112 @@ bool BrowserViewHost::RotatePaneFocusFromView(views::View* focused_view,
 
 views::CloseRequestResult BrowserViewHost::OnWindowCloseRequested() {
   // The window closes with every space in it, so every browser has to agree.
+  // The spaces with a page that may ask to stay go first, and no other space
+  // closes until they answered: a Cancel keeps the window and its other spaces.
+  if (AskBeforeClose()) {
+    return views::CloseRequestResult::kCannotClose;
+  }
+  std::vector<BrowserView*> browser_views = GetBrowserViews();
+  std::ranges::stable_partition(browser_views, [](BrowserView* browser_view) {
+    return UnloadController::From(browser_view->browser())
+               ->GetBrowserClosingStatus() !=
+           BrowserWindowInterface::ClosingStatus::kPermitted;
+  });
   views::CloseRequestResult result = views::CloseRequestResult::kCanClose;
-  for (BrowserView* browser_view : GetBrowserViews()) {
+  for (BrowserView* browser_view : browser_views) {
     if (static_cast<views::ClientView*>(browser_view)
             ->OnWindowCloseRequested() ==
         views::CloseRequestResult::kCannotClose) {
       result = views::CloseRequestResult::kCannotClose;
+      TabStripModel* const tab_strip =
+          browser_view->browser()->GetTabStripModel();
+      if (!tab_strip->empty() && !tab_strip->closing_all()) {
+        // It waits for an answer, and closes the window again once it has it.
+        return result;
+      }
     }
   }
   return result;
+}
+
+bool BrowserViewHost::AskBeforeClose() {
+  if (browser_shutdown::IsTryingToQuit()) {
+    return false;
+  }
+  if (asked_space_ && UnloadController::From(asked_space_.get())
+                          ->is_attempting_to_close_browser()) {
+    return true;
+  }
+  const std::vector<BrowserView*> browser_views = GetBrowserViews();
+  if (browser_views.size() < 2) {
+    return false;
+  }
+  // The questions to the pages below skip the warnings of the browser, as for
+  // downloads, so those come first. The shown space warns for the window.
+  BrowserWindowInterface* const shown_space =
+      browser_widget_->browser_view()->browser();
+  std::vector<BrowserWindowInterface*> other_spaces;
+  for (BrowserView* browser_view : browser_views) {
+    if (browser_view->browser() != shown_space) {
+      other_spaces.push_back(browser_view->browser());
+    }
+  }
+  if (UnloadController::From(shown_space)
+          ->MaybeWarnBeforeClosingWindow(
+              base::BindOnce(
+                  [](base::WeakPtr<BrowserViewHost> host,
+                     UnloadController::WarnBeforeClosingResult result) {
+                    if (host && result == UnloadController::
+                                              WarnBeforeClosingResult::
+                                                  kOkToClose) {
+                      host->CloseSoon();
+                    }
+                  },
+                  weak_factory_.GetWeakPtr()),
+              other_spaces) ==
+      UnloadController::WarnBeforeClosingResult::kDoNotClose) {
+    return true;
+  }
+  for (BrowserView* browser_view : browser_views) {
+    BrowserWindowInterface* const space = browser_view->browser();
+    asked_space_ = space->GetWeakPtr();
+    if (UnloadController::From(space)->RunBeforeUnloadForShutdown(
+            /*skip_beforeunload=*/false,
+            base::BindRepeating(&BrowserViewHost::OnSpaceAnswered,
+                                weak_factory_.GetWeakPtr()))) {
+      return true;
+    }
+  }
+  asked_space_.reset();
+  return false;
+}
+
+void BrowserViewHost::OnSpaceAnswered(bool proceed) {
+  // The reset of the other spaces below reports a cancel for each.
+  if (!asked_space_) {
+    return;
+  }
+  asked_space_.reset();
+  if (proceed) {
+    CloseSoon();
+    return;
+  }
+  for (BrowserView* browser_view : GetBrowserViews()) {
+    UnloadController::From(browser_view->browser())
+        ->ResetBeforeUnloadForShutdown();
+  }
+}
+
+void BrowserViewHost::CloseSoon() {
+  // Posted: the space that answered is still in its own close code.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](base::WeakPtr<BrowserViewHost> host) {
+                       if (host && host->GetWidget()) {
+                         host->GetWidget()->Close();
+                       }
+                     },
+                     weak_factory_.GetWeakPtr()));
 }
 
 int BrowserViewHost::NonClientHitTest(const gfx::Point& point) {

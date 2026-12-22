@@ -18,12 +18,21 @@ class BrowserWindowInterface;
 // page moves there and the window it left gets the stand-in.
 namespace spaces {
 
-// Call once `browser` shows its space. A browser that holds only the new tab
-// it opened with first gets the tabs of the space from another window, and
-// with `drop_own_tab` closes that new tab, as a window that opened the space
-// only to complete itself does, or a new window does. Returns whether it
-// closed that tab.
-bool ShareSpaceTabs(BrowserWindowInterface* browser, bool drop_own_tab);
+// Call once `browser` shows its space. It first gets the tabs of the space from
+// another window. Its own tabs join the space in every window, except:
+// - with `drop_own_tab` its new tab closes, as in a window that opened the space
+//   only to complete itself, or in a new window;
+// - with `match_own_tabs` a tab whose page the space holds already closes, as in
+//   a window that comes back with the tabs it had.
+// Returns whether it closed a tab of its own.
+bool ShareSpaceTabs(BrowserWindowInterface* browser,
+                    bool drop_own_tab,
+                    bool match_own_tabs);
+
+// Moves the live page of the tab `browser` shows into it, when that tab is a
+// stand-in. Call before a stand-in leaves its space, so the page keeps its
+// state.
+void TakeSpacePage(BrowserWindowInterface* browser);
 
 }  // namespace spaces
 

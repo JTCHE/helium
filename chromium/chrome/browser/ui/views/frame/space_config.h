@@ -59,6 +59,10 @@ void DeleteSpace(BrowserWindowInterface* space);
 // holds it, and starts naming it there.
 void ShowNewSpace(BrowserWindowInterface* browser, const std::string& space_id);
 
+// Brings every window in line with the store soon, for a window that skipped
+// syncs while it was closing and then stayed open.
+void SyncWindowsSoon();
+
 }  // namespace spaces
 
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_SPACE_CONFIG_H_

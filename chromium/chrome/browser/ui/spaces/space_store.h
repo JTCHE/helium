@@ -12,14 +12,16 @@
 #include "base/memory/raw_ptr.h"
 #include "base/observer_list.h"
 #include "base/observer_list_types.h"
+#include "chrome/browser/profiles/profile_attributes_storage_observer.h"
 
 class PrefService;
 
 // The spaces of the user, the one model every window shows. A window is a
 // view of the spaces: it never owns them, and opening or closing a window
 // leaves them as they are. Only the store reads and writes the Local State
-// list of the spaces, and it writes it on every change.
-class SpaceStore {
+// list of the spaces, and it writes it on every change. A space never outlives
+// its profile: a deleted profile takes its spaces with it.
+class SpaceStore : public ProfileAttributesStorageObserver {
  public:
   struct Space {
     Space();
@@ -55,7 +57,7 @@ class SpaceStore {
   explicit SpaceStore(PrefService* local_state);
   SpaceStore(const SpaceStore&) = delete;
   SpaceStore& operator=(const SpaceStore&) = delete;
-  ~SpaceStore();
+  ~SpaceStore() override;
 
   const std::vector<Space>& spaces() const { return spaces_; }
 
@@ -78,6 +80,9 @@ class SpaceStore {
   void RemoveObserver(Observer* observer);
 
   static std::string NewId();
+
+  // ProfileAttributesStorageObserver:
+  void OnProfileWillBeRemoved(const base::FilePath& profile_path) override;
 
  private:
   Space* FindMutable(const std::string& id);

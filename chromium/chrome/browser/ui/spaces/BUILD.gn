@@ -20,9 +20,14 @@ source_set("space_store") {
     "space_store.cc",
     "space_store.h",
   ]
-  public_deps = [ "//base" ]
+  public_deps = [
+    "//base",
+    "//chrome/browser/profiles:profile_util",
+  ]
   deps = [
     ":space_group",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/profiles:profile_manager",
     "//components/prefs",
   ]
 }

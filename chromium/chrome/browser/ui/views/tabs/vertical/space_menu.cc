@@ -30,7 +30,6 @@
 #include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
-#include "ui/views/widget/widget_delegate.h"
 
 namespace {
 
@@ -48,6 +47,10 @@ enum Command {
   // The spaces of the window, by their index, for the hidden spaces menu.
   kFirstSpace = 10000,
 };
+
+// Marks the widgets of the spaces pickers, so that a menu closes only them and
+// not the other bubbles of the window, as the crash restore bubble.
+constexpr char kSpacePickerProperty[] = "HeliumSpacePicker";
 
 }  // namespace
 
@@ -72,15 +75,21 @@ void SpaceMenu::Run(const gfx::Rect& bounds,
                     views::MenuAnchorPosition anchor_position,
                     ui::mojom::MenuSourceType source_type) {
   Build();
-  // One popup at a time: a menu closes the bubbles that are open in the same
-  // window, as the icon picker.
+  // One popup at a time: a menu closes the spaces pickers that are open in the
+  // same window, as the icon picker. Other bubbles stay open.
   if (views::Widget* const window = anchor_->GetWidget()) {
     for (views::Widget* widget :
          views::Widget::GetAllOwnedWidgets(window->GetNativeView())) {
-      if (widget->IsVisible() && widget->widget_delegate() &&
-          widget->widget_delegate()->AsBubbleDialogDelegate()) {
+      if (widget->IsVisible() &&
+          widget->GetNativeWindowProperty(kSpacePickerProperty)) {
         widget->Close();
       }
+    }
+    // A picker that closes gives the activation back only when its window is
+    // destroyed, a moment later, and a change of activation closes a menu. So
+    // the window takes it back before the menu opens.
+    if (!window->IsActive()) {
+      window->Activate();
     }
   }
   menu_runner_ = std::make_unique<views::MenuRunner>(
@@ -99,6 +108,7 @@ void SpaceMenu::ShowThemeBubble() {
   auto bubble = std::make_unique<SpaceThemeBubble>(anchor_, space_.get());
   bubble_widget_ = bubble->Show(
       base::BindOnce(&SpaceMenu::OnBubbleClosed, base::Unretained(this)));
+  bubble_widget_->SetNativeWindowProperty(kSpacePickerProperty, this);
   bubble_ = std::move(bubble);
 }
 
@@ -110,6 +120,7 @@ void SpaceMenu::ShowIconBubble() {
   auto bubble = std::make_unique<SpaceIconBubble>(anchor_, space_.get());
   bubble_widget_ = bubble->Show(
       base::BindOnce(&SpaceMenu::OnBubbleClosed, base::Unretained(this)));
+  bubble_widget_->SetNativeWindowProperty(kSpacePickerProperty, this);
   bubble_ = std::move(bubble);
 }
 

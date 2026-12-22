@@ -10,11 +10,13 @@
 #include <vector>
 
 #include "base/memory/raw_ref.h"
+#include "base/memory/weak_ptr.h"
 #include "ui/views/widget/widget_delegate.h"
 #include "ui/views/window/client_view.h"
 
 class BrowserView;
 class BrowserWidget;
+class BrowserWindowInterface;
 
 // The client view and widget delegate of a browser window. It holds the
 // BrowserView of every browser that shares the window, one per space, and
@@ -95,7 +97,18 @@ class BrowserViewHost : public views::WidgetDelegate, public views::ClientView {
   views::WidgetDelegate* window_delegate() const;
   views::ClientView* active_client_view() const;
 
+  // Asks the spaces with a page that may want to stay, one after the other,
+  // before any space closes. Returns whether an answer is still to come; the
+  // window closes again once it is there.
+  bool AskBeforeClose();
+  // The answer of the space that was asked: a cancel keeps every space.
+  void OnSpaceAnswered(bool proceed);
+  void CloseSoon();
+
   const raw_ref<BrowserWidget> browser_widget_;
+  // The space whose answer is awaited.
+  base::WeakPtr<BrowserWindowInterface> asked_space_;
+  base::WeakPtrFactory<BrowserViewHost> weak_factory_{this};
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_BROWSER_VIEW_HOST_H_
