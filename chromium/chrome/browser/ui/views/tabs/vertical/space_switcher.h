@@ -46,6 +46,15 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // jump away from the pointer. New spaces come from the peek.
   void SetNarrow(bool narrow);
 
+  // The height of the bar as the column of the narrow rail. It is never less
+  // than the height of the row.
+  int GetRailHeight() const;
+
+  // Fits the column of the rail to `free_height`, the height that the tabs
+  // leave. The tab strip calls it before each layout: the number of marks sets
+  // the height of the bar, so a change after the layout would come too late.
+  void SetFreeHeight(int free_height);
+
   explicit SpaceSwitcher(BrowserWindowInterface* browser);
   SpaceSwitcher(const SpaceSwitcher&) = delete;
   SpaceSwitcher& operator=(const SpaceSwitcher&) = delete;
@@ -78,8 +87,6 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // views::View:
   void VisibilityChanged(views::View* starting_from, bool is_visible) override;
   void OnBoundsChanged(const gfx::Rect& previous_bounds) override;
-  bool GetNeedsNotificationWhenVisibleBoundsChange() const override;
-  void OnVisibleBoundsChanged() override;
 
   // views::ContextMenuController:
   void ShowContextMenuForViewImpl(
@@ -102,6 +109,9 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // Shows the space buttons that fit in the row or the column, and the
   // overflow button when some do not.
   void UpdateOverflow();
+  // How many spaces the column of the rail shows. The overflow button takes
+  // one more place when some do not fit.
+  int GetRailSpaceCount() const;
 
   const raw_ptr<BrowserWindowInterface> browser_;
 
@@ -111,7 +121,10 @@ class SpaceSwitcher : public views::BoxLayoutView,
   // The buttons after the space buttons.
   raw_ptr<views::View> overflow_button_ = nullptr;
   raw_ptr<views::View> new_space_button_ = nullptr;
+  // Takes the free width of the row, so "+" sits at the far end.
+  raw_ptr<views::View> new_space_spacer_ = nullptr;
   bool narrow_ = false;
+  int free_height_ = 0;
   // The indexes of the spaces that do not fit in the bar.
   std::vector<size_t> hidden_spaces_;
 

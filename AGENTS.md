@@ -24,7 +24,8 @@ Spaces follow Arc. When a behaviour is in doubt, do what Arc does. The archive o
    - a background tab opens;
    - the other window syncs;
    - the window resizes.
-4. **A reported annoyance becomes a rule.** When the owner reports one, name the general principle behind it and add it to this list. Fix it in one central place, and cover it with a test.
+4. **Place tells what a thing is.** Every part of the sidebar keeps its place in the order, in every state: open, rail and peek, one tab and many, a short window and a tall one. Things of different kinds never sit in one even row or column, or the user takes one for the other (space marks right under the tabs read as tabs). Nothing moves under the pointer when a state changes. Test: `sidebar_layout` in the probe suite checks the sidebar as a whole.
+5. **A reported annoyance becomes a rule.** When the owner reports one, name the general principle behind it and add it to this list. Fix it in one central place, and cover it with a test.
 
 ## Design
 

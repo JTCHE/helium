@@ -86,9 +86,9 @@ constexpr int kBarIconSize = 16;
 constexpr int kDotDiameter = 8;
 // A crowded row narrows the marks down to this width before it hides any.
 constexpr int kMinimumMarkWidth = 18;
-// The column of the rail takes at most this fraction of the window height, so
-// the tabs above it keep their room.
-constexpr int kRailHeightDivisor = 3;
+// When the tabs fill the rail, the column takes at most this fraction of the
+// window height, so the tabs keep their room.
+constexpr int kRailHeightDivisor = 4;
 
 // The mark of a space in the bar: its icon, or a dot without one. Its name
 // shows as a tooltip. Dragging the mark along
@@ -411,13 +411,11 @@ void SpaceSwitcher::OnBoundsChanged(const gfx::Rect& previous_bounds) {
   UpdateOverflow();
 }
 
-bool SpaceSwitcher::GetNeedsNotificationWhenVisibleBoundsChange() const {
-  return true;
-}
-
-void SpaceSwitcher::OnVisibleBoundsChanged() {
-  // The column keeps its own size when the window gets higher or lower: only
-  // its place in the window changes.
+void SpaceSwitcher::SetFreeHeight(int free_height) {
+  if (free_height_ != free_height) {
+    free_height_ = free_height;
+    InvalidateLayout();
+  }
   if (GetOrientation() == views::BoxLayout::Orientation::kVertical) {
     UpdateOverflow();
   }
@@ -432,12 +430,37 @@ void SpaceSwitcher::SetNarrow(bool narrow) {
   narrow_ = narrow;
   if (new_space_button_) {
     new_space_button_->SetVisible(!narrow_);
+    // In a column it would take the free height of the tab strip, and the
+    // marks would leave the bottom.
+    new_space_spacer_->SetVisible(!narrow_);
   }
   // The height of the column does not wait for a layout; the row needs its
   // new width.
   if (narrow_) {
     UpdateOverflow();
   }
+}
+
+int SpaceSwitcher::GetRailSpaceCount() const {
+  const int count = static_cast<int>(spaces_.size());
+  if (!GetWidget()) {
+    return count;
+  }
+  const int room =
+      std::max(free_height_,
+               GetWidget()->GetRootView()->height() / kRailHeightDivisor);
+  const int fitting_count =
+      room / (GetBarButtonSize() + GetBetweenChildSpacing());
+  // The overflow button takes the last place.
+  return count > fitting_count ? std::max(1, fitting_count - 1) : count;
+}
+
+int SpaceSwitcher::GetRailHeight() const {
+  const int space_count = GetRailSpaceCount();
+  const bool overflows = space_count < static_cast<int>(spaces_.size());
+  const int place_count = std::max(1, space_count + (overflows ? 1 : 0));
+  return place_count * GetBarButtonSize() +
+         (place_count - 1) * GetBetweenChildSpacing();
 }
 
 void SpaceSwitcher::UpdateOverflow() {
@@ -463,6 +486,9 @@ void SpaceSwitcher::UpdateOverflow() {
     const int fitting_width =
         (2 * room - 2 * count * spacing - full_width) / (2 * count - 1);
     mark_width = std::clamp(fitting_width, kMinimumMarkWidth, full_width);
+    // Half the narrowing is a whole number, so the first mark is centered on
+    // the icons of the tabs exactly.
+    mark_width -= (full_width - mark_width) % 2;
     if (fitting_width < kMinimumMarkWidth) {
       const int room_with_overflow =
           room - (full_width - kMinimumMarkWidth) / 2 -
@@ -475,16 +501,7 @@ void SpaceSwitcher::UpdateOverflow() {
   } else {
     // The marks of the column stay on the axis of the tab icons.
     SetInsideBorderInsets(gfx::Insets());
-    if (GetWidget()) {
-      const int room =
-          GetWidget()->GetRootView()->height() / kRailHeightDivisor;
-      const int fitting_count =
-          room / (GetBarButtonSize() + GetBetweenChildSpacing());
-      if (count > fitting_count) {
-        // The overflow button takes the last place.
-        shown_count = std::max(1, fitting_count - 1);
-      }
-    }
+    shown_count = GetRailSpaceCount();
   }
   int selected_index = -1;
   for (int i = 0; i < count; ++i) {
@@ -531,6 +548,7 @@ void SpaceSwitcher::UpdateButtons() {
   RemoveAllChildViews();
   overflow_button_ = nullptr;
   new_space_button_ = nullptr;
+  new_space_spacer_ = nullptr;
   spaces_.clear();
 
   // A single space has nothing to switch to; its header names it.
@@ -559,7 +577,9 @@ void SpaceSwitcher::UpdateButtons() {
   overflow_button_ = AddChildView(std::move(overflow_button));
 
   // In a row, "+" sits at the far end.
-  SetFlexForView(AddChildView(std::make_unique<views::View>()), 1);
+  new_space_spacer_ = AddChildView(std::make_unique<views::View>());
+  SetFlexForView(new_space_spacer_, 1);
+  new_space_spacer_->SetVisible(!narrow_);
 
   auto new_space_button =
       std::make_unique<BarIconButton>(kAddIcon, IDS_NEW_SPACE);

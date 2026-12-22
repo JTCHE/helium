@@ -69,7 +69,7 @@ constexpr int kSpacing = 4;
 // start this far into a tab.
 constexpr int kTabIconInset = 7;
 // The name starts on the titles of the tabs.
-constexpr int kNameInset = 4;
+constexpr int kNameInset = 3;
 // The ink of a 16 dip glyph starts this far into it. Without an icon, the
 // name starts on that ink, as the "+" of the new tab row does.
 constexpr int kGlyphInkInset = 3;
